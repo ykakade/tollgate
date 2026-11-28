@@ -37,6 +37,8 @@ const (
 	LimitRequests = "requests"
 	LimitTokens   = "tokens"
 	LimitBudget   = "budget"
+	// LimitRunaway is a request that runaway agent detection refused.
+	LimitRunaway = "runaway"
 )
 
 // Histogram buckets, in seconds.
@@ -130,7 +132,7 @@ func NewMetrics() *Metrics {
 		}, []string{"provider"}),
 		limitRejections: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: Namespace, Name: "limit_rejections_total",
-			Help: "Requests that a rate limit or a hard budget refused, by kind: requests, tokens or budget.",
+			Help: "Requests that a rate limit, a hard budget or runaway agent detection refused, by kind: requests, tokens, budget or runaway.",
 		}, []string{"kind"}),
 		activeStreams: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: Namespace, Name: "active_streams",
@@ -159,7 +161,7 @@ func NewMetrics() *Metrics {
 		breakers: newBreakerCollector(),
 		dropped:  newDroppedCollector(),
 	}
-	for _, kind := range []string{LimitRequests, LimitTokens, LimitBudget} {
+	for _, kind := range []string{LimitRequests, LimitTokens, LimitBudget, LimitRunaway} {
 		m.limitRejections.WithLabelValues(kind)
 	}
 	m.reg.MustRegister(
@@ -273,7 +275,7 @@ func (m *Metrics) RetryBudgetExhausted(provider string) {
 }
 
 // LimitRejection records a request that a limit refused. The kind is
-// LimitRequests, LimitTokens or LimitBudget.
+// LimitRequests, LimitTokens, LimitBudget or LimitRunaway.
 func (m *Metrics) LimitRejection(kind string) {
 	m.limitRejections.WithLabelValues(kind).Inc()
 }

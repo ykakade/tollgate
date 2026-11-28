@@ -1,6 +1,6 @@
 # Agent features
 
-This page describes session budgets, provider prompt caches, the exact response cache, and personal data redaction.
+This page describes session budgets, runaway agent detection, provider prompt caches, the exact response cache, and personal data redaction.
 
 ## Session IDs
 
@@ -49,6 +49,72 @@ A cutoff keeps at least the reserved cost if usage is incomplete. See [limits](l
 The admin API and dashboard show spend, mean request cost, requests left, and minutes left at the observed spend rate.
 These projections use retained usage events. They are estimates, not the authoritative limit-store counters.
 An index with incomplete history can show less spend than the enforced budget.
+
+## Runaway agent detection
+
+An agent can send the same failed tool use again and again, for example a test command that fails with the same error.
+Each repeat is a successful provider request that costs money. Tollgate stops such a runaway agent before the budget is spent ([ADR 0034](adr/0034-runaway-agents.md)).
+
+The detection is on by default:
+
+```yaml
+runaway:
+  mode: hard
+  repeats: 5
+  turns: 10
+```
+
+Before the limit check, Tollgate reads the last `turns` tool turns of the conversation in the request.
+A tool turn is an assistant message with one or more tool uses. Tollgate does not keep the conversation.
+If a failed tool use of the latest tool turn is in `repeats` or more of these turns, Tollgate stops the agent.
+
+Two failed tool uses match if all of these are the same:
+
+- The tool name.
+- The input, after JSON canonicalization. The order of the members and white space do not matter.
+- The result. Tollgate masks the digits first, so durations and time stamps do not make two errors different.
+
+If the agent changes the code and the error changes, the tool use does not match. That is progress, not a loop.
+For the Anthropic API, a tool use failed if its `tool_result` has `is_error: true`.
+The OpenAI API has no such flag. For OpenAI routes, each tool use with a result counts. Only the same input with the same result matches.
+If the latest assistant message has no tool use, the agent is not in a loop, and Tollgate does not check the request.
+
+In the `hard` mode, Tollgate refuses the request with status 422 and the error type `runaway_detected`, in the error format of the API.
+The provider never sees the request. It reserves no money and uses no rate limit.
+The Anthropic and OpenAI SDKs do not retry status 422, so the agent stops and shows the message:
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "runaway_detected",
+    "message": "The agent of the session \"fix-tests\" repeats a failed tool use, so Tollgate stopped the request. The tool \"Bash\" failed with the same input and the same result in 5 of the last 5 tool turns. Tell the agent to use a different method, or correct the cause of the failure. Then send a changed request."
+  }
+}
+```
+
+Tollgate also writes a `runaway agent detected` warning with the tool name, `repeats` and `turns`, and counts the refusal in `tollgate_limit_rejections_total{kind="runaway"}`.
+The access log has `denied_by: runaway`. Logs never contain the tool input or the result.
+
+In the `soft` mode, Tollgate writes the same warning one time for each new repeat, and sends the request. Set `mode: off` to turn the detection off.
+
+### Continue after a refusal
+
+Goal: let a stopped agent continue with new instructions.
+
+Prerequisite: Tollgate refused a request with `runaway_detected`.
+
+1. Correct the cause of the failure, if you can. For example, install a missing tool.
+2. Send a new message to the agent, for example "Run only TestX, with -v". In Claude Code, type the message at the prompt.
+
+Result: Tollgate sends the changed request, because it has no new tool turn. If the agent then repeats the failed tool use again, Tollgate stops it again.
+
+If Tollgate refuses each message, make sure that the client sends the new message in the request.
+To start again without the failed turns, start a new conversation, or remove the turns, for example with `/rewind` in Claude Code.
+
+Tollgate keeps its records of refusals in process memory, by tenant, session and tool use, for 24 hours after their last use.
+Each copy of Tollgate has its own records. With several copies, you can need to send a changed request one time for each copy.
+A restart clears the records, so the next request of a runaway agent gets one more refusal.
 
 ## Sticky routing
 

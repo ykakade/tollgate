@@ -31,6 +31,7 @@ import (
 	"github.com/ykakade/tollgate/internal/relay"
 	"github.com/ykakade/tollgate/internal/respcache"
 	"github.com/ykakade/tollgate/internal/router"
+	"github.com/ykakade/tollgate/internal/runaway"
 	"github.com/ykakade/tollgate/internal/telemetry"
 	"github.com/ykakade/tollgate/internal/usage"
 )
@@ -107,6 +108,10 @@ type Server struct {
 	cache *respcache.Cache
 	// breakerKeys holds the breaker key of each target, for Breakers.
 	breakerKeys []router.Key
+	// runaway remembers the refusals of runaway agent detection, or is
+	// nil if the detection is off (ADR 0034).
+	runaway    *runaway.Guard
+	runawayCfg config.Runaway
 }
 
 type routeKey struct {
@@ -195,6 +200,10 @@ func New(opts Options) (*Server, error) {
 		sticky:        cfg.Sessions.StickyOn(),
 		warnRatio:     cfg.Sessions.WarnRatio,
 		cache:         respcache.New(int64(cfg.ResponseCache.MaxBytes), int64(cfg.ResponseCache.MaxEntryBytes)),
+		runawayCfg:    cfg.Runaway,
+	}
+	if cfg.Runaway.On() {
+		s.runaway = runaway.NewGuard(runawayEntries, runawayTTL)
 	}
 	if s.metrics == nil {
 		s.metrics = telemetry.NewMetrics()

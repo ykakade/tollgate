@@ -52,6 +52,21 @@ func (v *validator) validate(c *Config) {
 	v.validateTelemetry(&c.Telemetry)
 	v.validateSessions(c.Sessions)
 	v.validateResponseCache(c.ResponseCache)
+	v.validateRunaway(c.Runaway)
+}
+
+func (v *validator) validateRunaway(r Runaway) {
+	switch r.Mode {
+	case ModeHard, ModeSoft, ModeOff:
+	default:
+		v.add(v.line("runaway", "mode"), "The runaway mode %q is not known. Use hard, soft or off.", r.Mode)
+	}
+	if r.Repeats < 2 || r.Repeats > maxRunawayTurns {
+		v.add(v.line("runaway", "repeats"), "The value of runaway.repeats is not valid. Use a number from 2 to %d.", maxRunawayTurns)
+	}
+	if r.Turns < r.Repeats || r.Turns > maxRunawayTurns {
+		v.add(v.line("runaway", "turns"), "The value of runaway.turns is not valid. Use a number from runaway.repeats to %d.", maxRunawayTurns)
+	}
 }
 
 // maxCacheTTL is the largest prompt cache and response cache lifetime.

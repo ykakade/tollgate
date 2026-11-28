@@ -29,7 +29,7 @@ features:
     link: /reliability
     linkText: Reliability
   - title: Built for agent sessions
-    details: Session budgets, sticky routing that helps preserve the warm prompt cache, an exact response cache and personal data redaction.
+    details: Session budgets, runaway agent detection, sticky routing that helps preserve the warm prompt cache, an exact response cache and personal data redaction.
     link: /agent-features
     linkText: Agent features
   - title: Metrics, traces and cost

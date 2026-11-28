@@ -88,6 +88,12 @@ const (
 	// writes a warning.
 	DefaultWarnRatio = 0.8
 
+	// DefaultRunawayRepeats and DefaultRunawayTurns are the default
+	// limits of runaway agent detection: the same failed tool use in 5 of
+	// the last 10 tool turns.
+	DefaultRunawayRepeats = 5
+	DefaultRunawayTurns   = 10
+
 	DefaultResponseCacheBytes      = 64 << 20
 	DefaultResponseCacheEntryBytes = 1 << 20
 	DefaultResponseCacheTTL        = 10 * time.Minute
@@ -117,6 +123,10 @@ const (
 	ModeSoft = "soft"
 )
 
+// ModeOff turns runaway agent detection off. The other runaway modes are
+// ModeHard and ModeSoft.
+const ModeOff = "off"
+
 // Upper limits of numeric fields. With these limits, the limit store can
 // do its arithmetic in float64 without a loss, as Redis Lua does.
 const (
@@ -128,6 +138,7 @@ const (
 	maxAttempts            = 10
 	maxTargets             = 10
 	maxMinRequests         = 1_000_000
+	maxRunawayTurns        = 1000
 )
 
 // maxBodyBytesLimit is the largest value of server.max_body_bytes.
@@ -162,6 +173,8 @@ type Config struct {
 	// ResponseCache holds the limits of the exact response cache. Each
 	// route turns the cache on for itself.
 	ResponseCache ResponseCache `yaml:"response_cache"`
+	// Runaway holds the settings of runaway agent detection.
+	Runaway Runaway `yaml:"runaway"`
 
 	// Prices is the price table: the file in Pricing.File, or the table
 	// in the binary.
@@ -238,6 +251,22 @@ func (s Sessions) DeriveOn() bool { return s.Derive == nil || *s.Derive }
 
 // StickyOn reports whether sticky routing is on.
 func (s Sessions) StickyOn() bool { return s.Sticky == nil || *s.Sticky }
+
+// Runaway holds the settings of runaway agent detection (ADR 0034).
+type Runaway struct {
+	// Mode is ModeHard, ModeSoft or ModeOff. A hard mode refuses the
+	// request, and a soft mode only writes a warning. Load sets the
+	// default, ModeHard.
+	Mode string `yaml:"mode"`
+	// Repeats is the number of tool turns with the same failed tool use
+	// that stops the agent.
+	Repeats int `yaml:"repeats"`
+	// Turns is the number of recent tool turns that Tollgate reads.
+	Turns int `yaml:"turns"`
+}
+
+// On reports whether runaway agent detection is on.
+func (r Runaway) On() bool { return r.Mode != ModeOff }
 
 // ResponseCache holds the limits of the exact response cache (ADR 0030).
 type ResponseCache struct {
@@ -508,6 +537,15 @@ func (c *Config) applyDefaults(v *validator) {
 	setDefault(&c.Breaker.OpenFor, DefaultOpenFor)
 	if !v.isSet("sessions", "warn_ratio") {
 		c.Sessions.WarnRatio = DefaultWarnRatio
+	}
+	if c.Runaway.Mode == "" {
+		c.Runaway.Mode = ModeHard
+	}
+	if c.Runaway.Repeats == 0 {
+		c.Runaway.Repeats = DefaultRunawayRepeats
+	}
+	if c.Runaway.Turns == 0 {
+		c.Runaway.Turns = max(DefaultRunawayTurns, c.Runaway.Repeats)
 	}
 	if c.ResponseCache.MaxBytes == 0 {
 		c.ResponseCache.MaxBytes = DefaultResponseCacheBytes

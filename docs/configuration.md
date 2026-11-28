@@ -321,6 +321,9 @@ See [agent features](agent-features.md) for procedures and [admin API](admin-api
 | `tenants[].redact.kinds` | Empty | Built-in detectors: `email`, `credit_card`, `ipv4`, `us_ssn`. |
 | `tenants[].redact.patterns[].name` | Required | Placeholder name: 1–32 capital letters, digits or underscores; first character is a letter. |
 | `tenants[].redact.patterns[].regex` | Required | Go regular expression, at most 1,024 characters, which must not match empty text. |
+| `runaway.mode` | `hard` | Runaway agent detection: `hard` refuses with status 422, `soft` only writes a warning, `off` turns it off. |
+| `runaway.repeats` | `5` | Number of tool turns with the same failed tool use that stops the agent, from 2 to 1000. |
+| `runaway.turns` | `10` | Number of recent tool turns that Tollgate reads, from `runaway.repeats` to 1000. |
 | `usage.index_events` | `100000` | In-memory history capacity, at most `10000000` events. |
 
 The binary serves the dashboard automatically on `server.admin_listen`. No separate dashboard process is required.

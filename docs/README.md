@@ -18,7 +18,7 @@ Tollgate controls cost, rate limits, and provider failover for coding agents. Th
 
 ## Reference and design
 
-- [Architecture decision records](adr/README.md): 33 decisions, their alternatives, and consequences.
+- [Architecture decision records](adr/README.md): 34 decisions, their alternatives, and consequences.
 - [Glossary](glossary.md): terms used by the guides.
 - [Validation](m1-validation.md): acceptance checks and known limits.
 - [Terminal demo](demo/README.md): reproduce the failover recording.

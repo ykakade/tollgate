@@ -33,7 +33,7 @@ Coding agents do not spend money like chat apps. One task can send hundreds of l
 
 | Without Tollgate | With Tollgate |
 | --- | --- |
-| An agent stuck in a loop spends the month's budget overnight. | Each session and each month has a hard budget. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone. |
+| An agent stuck in a loop spends the month's budget overnight. | Each session and each month has a hard budget. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone. If the agent repeats the same failed tool use, Tollgate stops it earlier, with HTTP 422. |
 | The provider returns `529 Overloaded`, and an hour-long task stops. | Tollgate fails over to the next target, such as a second account or Claude on Vertex AI, **before the first byte** reaches the agent. The agent gets a normal response. |
 | The invoice goes up, and nobody knows which task spent the money. | Tollgate prices every request and tags it with its tenant, key, and session. The dashboard and `tollgate report` show where the money went. |
 | Ten agents share one provider key, with no limits. | Each person or agent gets its own Tollgate key, with its own models, rate limits, and budget. The provider key stays on the gateway. |
@@ -189,6 +189,7 @@ The screenshots use synthetic data from `make dashboard-demo`. See the [admin AP
 | Capability | What you get |
 | --- | --- |
 | **Budgets that hold** | Month and session budgets for each tenant. A hard budget reserves the estimated cost first, refuses with HTTP 402, and cuts off a stream at the limit. A soft budget only warns. |
+| **Runaway agent detection** | If an agent repeats the same failed tool use, with the same input and error, Tollgate stops it with HTTP 422 before it spends the budget. A new message from a person lets it continue. |
 | **Failover before the first byte** | Up to 10 ordered targets for each route, bounded retries, a retry budget, circuit breakers, and separate connect, first-token, idle, and total timeouts. |
 | **Agent sessions** | Session IDs from a header or from a hash of the prompt prefix. Sticky routing keeps a session on the target with the warm prompt cache. Projections show the requests and minutes left. |
 | **Traffic controls** | Requests and tokens per minute for each tenant, with `ratelimit-*` and `retry-after` headers. Several copies share the counters through Redis. |
@@ -201,13 +202,13 @@ The [agent features](docs/agent-features.md) and [reliability](docs/reliability.
 
 ## Built like infrastructure
 
-**255 tests** · **90.5% statement coverage** · **4 fuzz targets** · **33 architecture decision records** · **signed releases**
+**255 tests** · **90.5% statement coverage** · **5 fuzz targets** · **34 architecture decision records** · **signed releases**
 
 - **Byte-exact streams.** Golden tests compare recorded provider streams byte for byte. A client disconnect cancels the upstream request, and a graceful shutdown drains open streams.
 - **Real clients.** Integration tests run the official Anthropic and OpenAI SDKs against the gateway.
 - **Shared state under load.** Cluster tests run three gateway copies on one real Redis. They check the rate limit tolerance and the worst-case budget overspend.
-- **Fuzzing.** Fuzz targets cover the SSE parser, request preflight, configuration loading, and redaction.
-- **Decisions on record.** [33 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, cache, and dashboard, with the alternatives that were rejected.
+- **Fuzzing.** Fuzz targets cover the SSE parser, request preflight, configuration loading, redaction, and runaway agent detection.
+- **Decisions on record.** [34 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, runaway agents, cache, and dashboard, with the alternatives that were rejected.
 - **Supply chain.** CI runs the race detector, static analysis, `govulncheck`, a link check, and a demo-stack check. Releases have checksums, a keyless cosign signature, and build provenance.
 
 <details>
@@ -289,7 +290,7 @@ The [documentation site](https://ykakade.github.io/tollgate/) has search and dar
 | [Configuration](docs/configuration.md) | Providers, routes, tenants, keys, and every YAML field |
 | [Limits and budgets](docs/limits.md) | Reservations, Redis behavior, and overspend bounds |
 | [Reliability](docs/reliability.md) | Fallback rules, retries, circuit breakers, and timeouts |
-| [Agent features](docs/agent-features.md) | Sessions, sticky routing, caching, redaction, and reports |
+| [Agent features](docs/agent-features.md) | Sessions, runaway agent detection, sticky routing, caching, redaction, and reports |
 | [Admin API](docs/admin-api.md) | Dashboard access, endpoints, authentication, and data limits |
 | [Observability](docs/observability.md) | Prometheus, OpenTelemetry, Grafana, and the Docker demo |
 | [Operations](docs/operations.md) | Health checks, logs, shutdown, and deployment |

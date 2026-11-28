@@ -157,6 +157,40 @@ func TestVertexBody(t *testing.T) {
 	}
 }
 
+func TestMessages(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"array", `{"model":"m","messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}]}`, []string{`{"role":"user","content":"a"}`, `{"role":"assistant","content":"b"}`}},
+		{"white space", "{\"messages\" : [ \n{\"a\":1} ,\t[2] ] ,\"model\":\"m\"}", []string{`{"a":1}`, `[2]`}},
+		{"empty array", `{"model":"m","messages":[]}`, nil},
+		{"not an array", `{"model":"m","messages":"text"}`, nil},
+		{"no messages", `{"model":"m"}`, nil},
+	} {
+		r, err := Decode([]byte(tt.body))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		var got []string
+		for i := range r.MessageCount() {
+			got = append(got, string(r.Message(i)))
+		}
+		if len(got) != len(tt.want) {
+			t.Fatalf("%s: messages %q, want %q", tt.name, got, tt.want)
+		}
+		for i := range got {
+			if got[i] != tt.want[i] {
+				t.Errorf("%s: message %d = %s, want %s", tt.name, i, got[i], tt.want[i])
+			}
+		}
+	}
+	if _, err := Decode([]byte(`{"model":"m","messages":[{"a":}]}`)); !errors.Is(err, ErrNotJSON) {
+		t.Errorf("Decode() of bad messages: err = %v, want ErrNotJSON", err)
+	}
+}
+
 func FuzzPreflightDecode(f *testing.F) {
 	f.Add([]byte(`{"model":"m","stream":true,"messages":[]}`))
 	f.Add([]byte(`{"model":"m","stream_options":{"include_usage":false,"x":[1,{"y":null}]}}`))
@@ -169,6 +203,11 @@ func FuzzPreflightDecode(f *testing.F) {
 		}
 		if h := r.PrefixHash(); h != "" && len(h) != 32 {
 			t.Fatalf("PrefixHash = %q, want 32 hex digits", h)
+		}
+		for i := range r.MessageCount() {
+			if !jsontext.Value(r.Message(i)).IsValid() {
+				t.Fatalf("Message(%d) = %q, not a JSON value", i, r.Message(i))
+			}
 		}
 		out, err := r.Rewrite("new-model", true)
 		if err != nil {

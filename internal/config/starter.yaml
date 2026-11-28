@@ -45,6 +45,14 @@ sessions:
   sticky: true
   warn_ratio: 0.8
 
+# Stop an agent that repeats a failed tool use with the same input and
+# result in 5 of its last 10 tool turns. A hard mode refuses the request
+# with status 422. A soft mode only writes a warning. Use off to turn it off.
+runaway:
+  mode: hard
+  repeats: 5
+  turns: 10
+
 retry:
   max_attempts: 3
   budget_ratio: 0.1

@@ -701,6 +701,34 @@ func TestDemoConfig(t *testing.T) {
 	}
 }
 
+func TestRunawaySettings(t *testing.T) {
+	cfg, err := Parse("test.yaml", []byte("version: 1\n"), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Runaway{Mode: ModeHard, Repeats: DefaultRunawayRepeats, Turns: DefaultRunawayTurns}
+	if cfg.Runaway != want || !cfg.Runaway.On() {
+		t.Fatalf("runaway defaults = %+v, want %+v", cfg.Runaway, want)
+	}
+	for input, want := range map[string]Runaway{
+		"runaway: {mode: soft, repeats: 3, turns: 6}": {Mode: ModeSoft, Repeats: 3, Turns: 6},
+		"runaway: {mode: off}":                        {Mode: ModeOff, Repeats: 5, Turns: 10},
+		// A larger repeats makes the default turns larger too.
+		"runaway: {repeats: 20}": {Mode: ModeHard, Repeats: 20, Turns: 20},
+	} {
+		cfg, err := Parse("test.yaml", []byte("version: 1\n"+input+"\n"), testEnv())
+		if err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		if cfg.Runaway != want {
+			t.Errorf("%s: runaway = %+v, want %+v", input, cfg.Runaway, want)
+		}
+	}
+	if cfg, _ := Parse("test.yaml", []byte("version: 1\nrunaway: {mode: off}\n"), testEnv()); cfg.Runaway.On() {
+		t.Error("mode off: On() = true")
+	}
+}
+
 func TestAgentSettings(t *testing.T) {
 	cfg, err := Parse("test.yaml", []byte("version: 1\n"), testEnv())
 	if err != nil {
@@ -724,6 +752,11 @@ func TestAgentSettings(t *testing.T) {
 		"usage: {index_events: 10000001}",
 		"response_cache: {max_bytes: 2GiB}",
 		"response_cache: {max_bytes: 1MiB, max_entry_bytes: 2MiB}",
+		"runaway: {mode: block}",
+		"runaway: {repeats: 1}",
+		"runaway: {repeats: 1001, turns: 1001}",
+		"runaway: {repeats: 6, turns: 5}",
+		"runaway: {turns: 1001}",
 	} {
 		t.Run(input, func(t *testing.T) {
 			if _, err := Parse("test.yaml", []byte("version: 1\n"+input+"\n"), testEnv()); err == nil {
