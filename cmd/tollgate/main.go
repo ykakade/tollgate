@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,6 +45,8 @@ Usage:
 Commands:
   serve             Start the gateway.
   demo              Start a demo with fake providers and the dashboard. No API key needed.
+  claude            Start Claude Code through Tollgate, with a budget status line.
+  statusline        Show the budget status line. Claude Code runs this command.
   init              Show a starter configuration file.
   keys create       Make a virtual key for a client.
   config validate   Check a configuration file.
@@ -80,6 +83,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runServe(ctx, rest, stderr)
 	case "demo":
 		return runDemo(ctx, rest, stdout, stderr)
+	case "claude":
+		return runClaude(ctx, rest, os.Stdin, stdout, stderr, os.Environ())
+	case "statusline":
+		return runStatusline(ctx, rest, statusStdin(), stdout, stderr, os.Getenv)
 	case "init":
 		return runInit(rest, stdout, stderr)
 	case "keys":
@@ -110,6 +117,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "The command %q is not known. Run \"tollgate help\" to see the commands.\n", cmd)
 		return exitUsage
 	}
+}
+
+// statusStdin returns stdin for the statusline command. If stdin is a
+// terminal, it returns an empty reader, so that a manual run does not wait
+// for input.
+func statusStdin() io.Reader {
+	if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+		return strings.NewReader("")
+	}
+	return os.Stdin
 }
 
 // newFlags returns a flag set that writes its help to stderr.

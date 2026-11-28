@@ -163,6 +163,8 @@ Prerequisites: Tollgate, Claude Code and an Anthropic API key.
 
 Result: Claude Code works as usual. Each request writes one log line and one usage event with its cost.
 
+To do step 4 with one command, set `TOLLGATE_KEY` to your Tollgate key and run `tollgate claude`. It starts Claude Code with a new session ID and a status line with the money left in the budgets. See [Show the budget in Claude Code](../examples/claude-code/README.md#show-the-budget-in-claude-code).
+
 If Claude Code shows `The API key is not valid`, make sure that `ANTHROPIC_AUTH_TOKEN` is the key that starts with `tg_`. See the [Claude Code example](../examples/claude-code/README.md) for session budgets and fallbacks.
 
 ## Try the demo stack
@@ -178,6 +180,8 @@ To see the dashboard with synthetic data and no Docker, run `tollgate demo`. It 
 | --- | --- |
 | `tollgate serve` | Starts the gateway. |
 | `tollgate demo` | Starts a demo with fake providers, synthetic usage, and the dashboard. Needs no API key. |
+| `tollgate claude` | Starts Claude Code through Tollgate, with a session ID and a budget status line. |
+| `tollgate statusline` | Shows the money left in the budgets, for the Claude Code status line. |
 | `tollgate init` | Shows a starter configuration file. |
 | `tollgate keys create -id <name>` | Makes a key and shows its hash for the configuration file. |
 | `tollgate config validate` | Checks the configuration file and shows all errors. |

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
+- The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added
