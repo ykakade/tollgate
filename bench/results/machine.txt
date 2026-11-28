@@ -1,0 +1,19 @@
+date: 2026-11-28T23:05:19Z
+tollgate commit: c367f67 (with local changes)
+cpu: 12th Gen Intel(R) Core(TM) i7-12700
+logical cpus: 20
+memory: 15 GiB
+kernel: Linux 6.12.107+deb13-amd64
+os: Debian GNU/Linux 13 (trixie)
+cpu governor: powersave
+load average at start: 1.03 2.99 3.12
+go: go1.27.4 linux/amd64
+python: 3.13.5
+litellm: 1.109.1
+uvicorn: 0.54.0
+uvloop: 0.23.0
+proxy cpus: 0,2,4,6
+upstream cpus: 8-13
+loadgen cpus: 14-19
+litellm workers (litellm-4w): 4
+duration: 15s measured after 3s warmup, for each scenario

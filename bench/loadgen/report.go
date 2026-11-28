@@ -99,7 +99,7 @@ func writeReport(w io.Writer, runs []Result, idle []IdleMem) error {
 		if r0.Stream {
 			mode = "streamed"
 		}
-		fmt.Fprintf(&sb, "#### %s\n\n%s API, %s, %d in flight, %d-byte request body, %.0f s measured.\n\n",
+		fmt.Fprintf(&sb, "### %s\n\n%s API, %s, %d in flight, %d-byte request body, %.0f s measured.\n\n",
 			sc, r0.API, mode, r0.Concurrency, r0.BodyBytes, r0.Seconds)
 		if r0.Concurrency == 1 {
 			latencyTable(&sb, rows, base)
@@ -109,7 +109,7 @@ func writeReport(w io.Writer, runs []Result, idle []IdleMem) error {
 		sb.WriteString("\n")
 	}
 	if len(idle) > 0 {
-		sb.WriteString("#### Idle memory\n\nMemory after start and a few test requests, before the first scenario.\n\n")
+		sb.WriteString("### Idle memory\n\nMemory after start and a few test requests, before the first scenario.\n\n")
 		sb.WriteString("| Target | Processes | RSS MiB | PSS MiB |\n| --- | ---: | ---: | ---: |\n")
 		for _, m := range idle {
 			fmt.Fprintf(&sb, "| %s | %d | %.1f | %.1f |\n", m.Target, m.Processes, m.RSSMiB, m.PSSMiB)

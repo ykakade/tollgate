@@ -144,7 +144,7 @@ func TestRunAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := buf.String()
-	for _, want := range []string{"#### anthropic\n", "#### Idle memory", "#### openai-stream\n", "TTFB p50 ms", "% of direct", "| proxy |"} {
+	for _, want := range []string{"### anthropic\n", "### Idle memory", "### openai-stream\n", "TTFB p50 ms", "% of direct", "| proxy |"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report does not contain %q:\n%s", want, report)
 		}

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A reproducible proxy benchmark that compares Tollgate with the LiteLLM proxy on a local mock upstream, with no API spend. It measures the added latency, the throughput, the CPU time and the memory. Run it with `make bench`. The method, the machine and the results are in `BENCHMARKS.md`.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added

@@ -107,7 +107,7 @@ fi
 say "Write the machine details to $RESULTS/machine.txt"
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "tollgate commit: $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- . ':!bench/results' || echo ' (with local changes)')"
+  echo "tollgate commit: $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- cmd internal web bench go.mod go.sum pricing.go pricing.yaml ':!bench/results' || echo ' (with local changes)')"
   echo "cpu: $(lscpu | sed -n 's/^Model name: *//p')"
   echo "logical cpus: $(nproc --all)"
   echo "memory: $(free -g | awk '/^Mem:/ {print $2 " GiB"}')"

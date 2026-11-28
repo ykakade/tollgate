@@ -217,6 +217,6 @@ Result: The dashboard shows request rate, error rate, active streams, spend per 
 | `/metrics` works during a drain | [TestServeSIGTERM](../cmd/tollgate/serve_test.go) reads `tollgate_active_streams 1` from the real binary after `SIGTERM`. |
 | The admin token and the profiles | [the admin tests](../internal/admin/admin_test.go). |
 
-The cost of tracing and of the metrics on the request path is not measured. The benchmarks of M5 will measure the overhead.
+The [proxy benchmark](../BENCHMARKS.md) measures the overhead of Tollgate with the metrics on and tracing off. The cost of tracing is not measured.
 
 The [embedded dashboard](admin-api.md) uses the admin API, with a bounded local usage index. See [agent features](agent-features.md) for cache reports and budget cutoffs.
