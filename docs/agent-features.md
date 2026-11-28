@@ -46,6 +46,9 @@ This cutoff is approximate. Providers can produce output before cancellation, an
 Concurrent streams each use the room at their admission. Non-stream responses have admission checks but no cutoff.
 A cutoff keeps at least the reserved cost if usage is incomplete. See [limits](limits.md) for the overspend bound.
 
+To let a task finish near the budget, add a `downgrade` to the tenant. Then Tollgate sends requests to a cheaper model instead of status 402.
+See [model downgrade](limits.md#model-downgrade). The usage event has `downgraded_to`, and the response has `x-tollgate-downgraded-to`.
+
 The admin API and dashboard show spend, mean request cost, requests left, and minutes left at the observed spend rate.
 These projections use retained usage events. They are estimates, not the authoritative limit-store counters.
 An index with incomplete history can show less spend than the enforced budget.

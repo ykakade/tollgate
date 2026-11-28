@@ -87,6 +87,9 @@ const (
 	// DefaultWarnRatio is the part of a session budget at which Tollgate
 	// writes a warning.
 	DefaultWarnRatio = 0.8
+	// DefaultDowngradeRatio is the part of a budget limit at which a
+	// tenant with a downgrade sends requests to the cheaper model.
+	DefaultDowngradeRatio = 0.9
 
 	DefaultResponseCacheBytes      = 64 << 20
 	DefaultResponseCacheEntryBytes = 1 << 20
@@ -349,7 +352,27 @@ type Tenant struct {
 	Budgets []Budget `yaml:"budgets"`
 	// Redact masks personal data in the requests of the tenant.
 	Redact Redact `yaml:"redact"`
+	// Downgrade sends requests to a cheaper model when a budget of the
+	// tenant is near its limit (ADR 0034).
+	Downgrade Downgrade `yaml:"downgrade"`
 }
+
+// Downgrade holds the model downgrade settings of a tenant (ADR 0034).
+// With a downgrade, a request for a model in Models goes to the cheaper
+// model when the spend of a budget is near its limit, or when a hard
+// budget has no money left for the requested model.
+type Downgrade struct {
+	// AtRatio is the part of a budget limit at which Tollgate downgrades
+	// a request. The spend includes the reservation of the request. Load
+	// sets the default, DefaultDowngradeRatio.
+	AtRatio float64 `yaml:"at_ratio"`
+	// Models maps a route model that clients send to the cheaper route
+	// model that replaces it. Tollgate applies one step only.
+	Models map[string]string `yaml:"models"`
+}
+
+// On reports whether the tenant has a downgrade.
+func (d Downgrade) On() bool { return len(d.Models) > 0 }
 
 // SessionBudget returns the session budget of the tenant. The bool is
 // false if the tenant has none.
@@ -516,6 +539,9 @@ func (c *Config) applyDefaults(v *validator) {
 		c.ResponseCache.MaxEntryBytes = DefaultResponseCacheEntryBytes
 	}
 	for i := range c.Tenants {
+		if !v.isSet("tenants", i, "downgrade", "at_ratio") {
+			c.Tenants[i].Downgrade.AtRatio = DefaultDowngradeRatio
+		}
 		for j := range c.Tenants[i].Budgets {
 			if c.Tenants[i].Budgets[j].Mode == "" {
 				c.Tenants[i].Budgets[j].Mode = ModeHard

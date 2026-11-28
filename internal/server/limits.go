@@ -38,6 +38,8 @@ type tenantPolicy struct {
 	// redactor masks personal data in the requests of the tenant, or is
 	// nil.
 	redactor *redact.Redactor
+	// downgrade holds the model downgrade of the tenant (ADR 0034).
+	downgrade config.Downgrade
 }
 
 // admission is the result of the limit check of one request.
@@ -64,31 +66,16 @@ func (a *admission) counted() bool {
 }
 
 // admit checks the rate limits and budgets of the request and reserves its
-// estimated cost. If the request cannot continue, admit sends the error
-// response and returns false.
-func (s *Server) admit(ctx context.Context, x *exchange, ep endpoint, list *targetList, pre *preflight.Request, bodyLen int) (*admission, bool) {
+// estimated cost. If the tenant has a downgrade and a budget is near its
+// limit, admit changes the route of f to the cheaper route (ADR 0034). If
+// the request cannot continue, admit sends the error response and returns
+// false.
+func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, bool) {
 	tenant := x.identity.TenantID
 	tp := s.tenants[tenant]
 	now := s.now()
-	a := &admission{list: list}
-	for i, t := range list.targets {
-		price := s.prices.Find(t.Provider, t.kind, t.Model, now)
-		est := budget.NewEstimate(price, preflight.EstimateInputTokens(bodyLen), pre.MaxTokens, s.reserveOutput)
-		a.prices = append(a.prices, price)
-		a.costs = append(a.costs, est.Cost)
-		if i == 0 || est.Cost > a.est.Cost {
-			a.est = est
-		}
-	}
-	if ep.metered {
-		a.budgets, a.used = budget.Budgets(tenant, tp.budgets, x.session, now, a.est.Cost)
-	} else {
-		// The response has no usage, so the request reserves nothing.
-		a.est = budget.Estimate{}
-	}
-	a.rates = budget.Rates(tenant, tp.limits, a.est.Tokens(), ep.metered)
-	req := &limiter.Request{Now: now, Rates: a.rates, Budgets: a.budgets}
-	a.sticky = stickyRequest(req, tenant, x.session, list, ep.metered)
+	bodyLen := len(f.bodies[0])
+	a, req := s.newAdmission(x, f.ep, tp, f.list, f.pre, bodyLen, now)
 	if !a.counted() {
 		a.decision.Allowed = true
 		return a, true
@@ -96,16 +83,42 @@ func (s *Server) admit(ctx context.Context, x *exchange, ep endpoint, list *targ
 
 	d, err := s.store.Admit(ctx, req)
 	if err != nil {
-		x.err = err
-		x.fail(http.StatusServiceUnavailable, fmt.Sprintf("Tollgate cannot check the budget of the tenant %q, because the limit store is not available. Send the request again later.", tenant), storeRetryAfter)
+		s.storeDown(x, err)
 		return nil, false
 	}
 	a.decision = d
+	if alt := s.downgradeRoute(f.ep, tp, f.rt); alt != nil {
+		list := &alt.all
+		switch j := nearLimit(a, tp.downgrade.AtRatio); {
+		case d.Allowed && j >= 0:
+			// The reservation of the requested model stays in the
+			// counters, and settle replaces it with the real cost. Only
+			// the targets and their prices change.
+			a.price(s, list, f.pre, bodyLen, now)
+			s.downgrade(ctx, x, f, alt, a.used[j], d.Spend[j], downgradeNearLimit)
+		case !d.Allowed && d.DeniedRate < 0 && d.DeniedBudget >= 0:
+			// The denied Admit changed no counter, so the request can
+			// try again with the cheaper route.
+			j := d.DeniedBudget
+			b, req := s.newAdmission(x, f.ep, tp, list, f.pre, bodyLen, now)
+			bd, err := s.store.Admit(ctx, req)
+			if err != nil {
+				s.storeDown(x, err)
+				return nil, false
+			}
+			if bd.Allowed {
+				s.downgrade(ctx, x, f, alt, a.used[j], d.Spend[j], downgradeNoBudget)
+				b.decision = bd
+				a, d = b, bd
+			}
+		}
+	}
 	x.limitHeader = rateHeader(d)
 	for k, v := range x.limitHeader {
 		x.w.Header()[k] = v
 	}
 	sessionHeader(x, a)
+	setDowngradeHeader(x)
 	if d.Allowed {
 		s.warnSoftBudgets(ctx, x, a)
 		return a, true
@@ -144,6 +157,49 @@ func (s *Server) admit(ctx context.Context, x *exchange, ep endpoint, list *targ
 		x.fail(http.StatusPaymentRequired, msg, 0)
 	}
 	return nil, false
+}
+
+// newAdmission returns the admission of the request with the targets of
+// list, and the request to the limit store.
+func (s *Server) newAdmission(x *exchange, ep endpoint, tp *tenantPolicy, list *targetList, pre *preflight.Request, bodyLen int, now time.Time) (*admission, *limiter.Request) {
+	tenant := x.identity.TenantID
+	a := &admission{}
+	a.est = a.price(s, list, pre, bodyLen, now)
+	if ep.metered {
+		a.budgets, a.used = budget.Budgets(tenant, tp.budgets, x.session, now, a.est.Cost)
+	} else {
+		// The response has no usage, so the request reserves nothing.
+		a.est = budget.Estimate{}
+	}
+	a.rates = budget.Rates(tenant, tp.limits, a.est.Tokens(), ep.metered)
+	req := &limiter.Request{Now: now, Rates: a.rates, Budgets: a.budgets}
+	a.sticky = stickyRequest(req, tenant, x.session, list, ep.metered)
+	return a, req
+}
+
+// price sets the targets of the admission to list, with the price and the
+// estimated cost of each target. It returns the estimate with the largest
+// cost, so that a reservation of it covers each target (ADR 0021).
+func (a *admission) price(s *Server, list *targetList, pre *preflight.Request, bodyLen int, now time.Time) budget.Estimate {
+	a.list = list
+	a.prices, a.costs = nil, nil
+	var largest budget.Estimate
+	for i, t := range list.targets {
+		price := s.prices.Find(t.Provider, t.kind, t.Model, now)
+		est := budget.NewEstimate(price, preflight.EstimateInputTokens(bodyLen), pre.MaxTokens, s.reserveOutput)
+		a.prices = append(a.prices, price)
+		a.costs = append(a.costs, est.Cost)
+		if i == 0 || est.Cost > largest.Cost {
+			largest = est
+		}
+	}
+	return largest
+}
+
+// storeDown sends the 503 response when the limit store is not available.
+func (s *Server) storeDown(x *exchange, err error) {
+	x.err = err
+	x.fail(http.StatusServiceUnavailable, fmt.Sprintf("Tollgate cannot check the budget of the tenant %q, because the limit store is not available. Send the request again later.", x.identity.TenantID), storeRetryAfter)
 }
 
 // warnSoftBudgets logs a warning for each soft budget that the request
@@ -257,6 +313,7 @@ func (x *exchange) event() usage.Event {
 		TargetSwitched:     x.switched,
 		CacheLossMicroUSD:  x.cacheLoss,
 		BudgetCutoff:       x.cutoff,
+		DowngradedTo:       x.downgradedTo,
 		Redacted:           x.mapping.Len(),
 	}
 	if x.ttft >= 0 {

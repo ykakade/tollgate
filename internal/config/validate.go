@@ -47,6 +47,7 @@ func (v *validator) validate(c *Config) {
 	v.validateProviders(c.Providers)
 	routeModels := v.validateRoutes(c.Routes, c.Providers)
 	v.validateTenants(c.Tenants, routeModels)
+	v.validateDowngrades(c.Tenants, c.Routes)
 	v.validatePrices(c)
 	v.validateRetry(c.Retry, c.Breaker)
 	v.validateTelemetry(&c.Telemetry)
@@ -514,6 +515,60 @@ func (v *validator) validateLimits(i int, t Tenant) {
 		}
 		if b.Mode != ModeHard && b.Mode != ModeSoft {
 			v.add(v.line("tenants", i, "budgets", j, "mode"), "The budget mode %q of the tenant %q is not known. Use hard or soft.", b.Mode, t.ID)
+		}
+	}
+}
+
+// validateDowngrades checks the model downgrade of each tenant (ADR 0034).
+func (v *validator) validateDowngrades(tenants []Tenant, routes []Route) {
+	apis := make(map[string]map[API]bool)
+	for _, r := range routes {
+		if apis[r.Model] == nil {
+			apis[r.Model] = make(map[API]bool)
+		}
+		apis[r.Model][r.API] = true
+	}
+	for i, t := range tenants {
+		d := t.Downgrade
+		if math.IsNaN(d.AtRatio) || d.AtRatio <= 0 || d.AtRatio > 1 {
+			v.add(v.line("tenants", i, "downgrade", "at_ratio"), "The downgrade at_ratio of the tenant %q is not valid. Use a number that is more than 0 and not more than 1, for example 0.9.", t.ID)
+		}
+		if !v.isSet("tenants", i, "downgrade") {
+			continue
+		}
+		if !d.On() {
+			v.add(v.line("tenants", i, "downgrade"), "The downgrade of the tenant %q has no models. Add a model to downgrade.models, or remove downgrade.", t.ID)
+			continue
+		}
+		if len(t.Budgets) == 0 {
+			v.add(v.line("tenants", i, "downgrade"), "The tenant %q has a downgrade, but no budget. Add a budget, or remove downgrade.", t.ID)
+		}
+		allowed := make(map[string]bool, len(t.Models))
+		for _, m := range t.Models {
+			allowed[m] = true
+		}
+		from := make([]string, 0, len(d.Models))
+		for m := range d.Models {
+			from = append(from, m)
+		}
+		sort.Strings(from)
+		for _, m := range from {
+			to := d.Models[m]
+			line := v.line("tenants", i, "downgrade", "models", m)
+			switch {
+			case !allowed[m]:
+				v.add(line, "The downgrade of the tenant %q has the model %q, but the tenant cannot use it. Add it to the models of the tenant, or remove it from downgrade.models.", t.ID, m)
+			case to == "" || to == m:
+				v.add(line, "The downgrade of the model %q of the tenant %q has no different model. Set it to a cheaper route model.", m, t.ID)
+			case !allowed[to]:
+				v.add(line, "The model %q is the downgrade of %q, but the tenant %q cannot use it. Add it to the models of the tenant.", to, m, t.ID)
+			default:
+				for _, api := range []API{APIAnthropic, APIOpenAI} {
+					if apis[m][api] && !apis[to][api] {
+						v.add(line, "The model %q has an %s route, but its downgrade %q has no %s route. Add the route, or use a different model.", m, api, to, api)
+					}
+				}
+			}
 		}
 	}
 }

@@ -101,6 +101,9 @@ type exchange struct {
 	// cutoff is true if Tollgate stopped the stream because a hard budget
 	// had no money left (ADR 0029).
 	cutoff bool
+	// downgradedTo is the route model that replaced the requested model
+	// because a budget was near its limit, or "" (ADR 0034).
+	downgradedTo string
 	// cache is "hit", "miss" or "" (bypass) for the response cache.
 	cache string
 	// mapping holds the placeholders of the masked values of the request,
@@ -160,6 +163,9 @@ func (s *Server) finish(ctx context.Context, x *exchange) {
 	}
 	if x.cutoff {
 		args = append(args, "budget_cutoff", true)
+	}
+	if x.downgradedTo != "" {
+		args = append(args, "downgraded_to", x.downgradedTo)
 	}
 	if x.attempts > 0 {
 		args = append(args,
@@ -259,6 +265,9 @@ func (s *Server) observe(x *exchange) {
 	if x.denied != "" {
 		attrs = append(attrs, telemetry.AttrDeniedBy.String(x.denied))
 	}
+	if x.downgradedTo != "" {
+		attrs = append(attrs, telemetry.AttrDowngradedTo.String(x.downgradedTo))
+	}
 	sp.SetAttributes(attrs...)
 	switch {
 	case x.status >= 500:
@@ -340,7 +349,7 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 		return
 	}
 	lctx, span := s.tracer.Start(ctx, "limit check")
-	adm, ok := s.admit(lctx, x, ep, f.list, f.pre, len(f.bodies[0]))
+	adm, ok := s.admit(lctx, x, f)
 	span.End()
 	if !ok {
 		return

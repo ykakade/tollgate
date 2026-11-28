@@ -110,3 +110,9 @@ tenants:
     #   - window: session
     #     limit_usd: 5
     #     mode: hard
+    # With a budget, send requests to a cheaper model when the spend of a
+    # budget is at at_ratio of its limit, instead of status 402.
+    # downgrade:
+    #   at_ratio: 0.9
+    #   models:
+    #     claude-opus-5-5: claude-sonnet-5-5

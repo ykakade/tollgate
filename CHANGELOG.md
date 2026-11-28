@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in model downgrade for each tenant. When the spend of a budget reaches `downgrade.at_ratio` of its limit, or a hard budget has no money for the requested model, Tollgate sends the request to the cheaper route model in `downgrade.models` instead of status 402. The response has the `x-tollgate-downgraded-to` header. The access log, the usage event and the span have `downgraded_to`, Tollgate writes a `budget downgrade` warning, and `tollgate_budget_downgrades_total` counts the requests. See [ADR 0034](docs/adr/0034-budget-downgrade.md).
+
 ## [0.1.1] - 2026-11-23
 
 ### Added
