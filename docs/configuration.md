@@ -112,6 +112,7 @@ Each entry gives the prices of one model from a date:
 | `output_tokens` | number | `4096` | The largest number of output tokens that a request reserves against a budget. A request with a lower `max_tokens` reserves its `max_tokens`. The maximum value is 10,000,000. |
 
 A larger value makes the [worst-case overspend](limits.md#worst-case-overspend) smaller. Then a budget refuses requests earlier. See [ADR 0018](adr/0018-reservation-size.md).
+Set the value to the `max_tokens` of your clients. Claude Code sends `max_tokens: 32000`, so the [Claude Code example](../examples/claude-code/README.md) uses 32000.
 
 ## providers
 

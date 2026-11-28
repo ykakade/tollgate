@@ -36,6 +36,8 @@ Prerequisites:
 
 Result: Claude Code works as usual. Tollgate writes one log line for each request, with the tokens and the cost of the request. The file `data/usage.jsonl` gets one line for each request.
 
+The example sets `reservation.output_tokens` to 32,000, the `max_tokens` that Claude Code sends. Each request reserves its full output before it goes to Anthropic. Then the output of a response cannot take the spend over a hard budget. Only an error in the input estimate can add a small overspend. If you set `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, set `reservation.output_tokens` to the same value. See [worst-case overspend](../../docs/limits.md#worst-case-overspend).
+
 If the month budget or the session budget has no money left, Claude Code shows an error with the type `budget_exceeded`. To continue, increase `limit_usd`, or start a new session with a new value of `x-tollgate-session`. Then restart Tollgate if you changed the file.
 
 If Claude Code shows `The key cannot use the model`, read the model name in the message. Add a route for that model, and add the model to the `models` list of the tenant. Then restart Tollgate.

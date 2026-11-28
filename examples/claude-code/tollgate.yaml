@@ -5,6 +5,15 @@ version: 1
 server:
   listen: "127.0.0.1:8080"
 
+# A request reserves its output against the budgets before it goes to the
+# provider. The default reservation is 4096 output tokens, but Claude Code
+# sends max_tokens 32000. Then one request can go over a hard budget by
+# up to 27904 output tokens. Reserve the full max_tokens of Claude Code to
+# keep the spend in the budgets. If you set CLAUDE_CODE_MAX_OUTPUT_TOKENS,
+# use the same value here. See docs/limits.md#worst-case-overspend.
+reservation:
+  output_tokens: 32000
+
 providers:
   anthropic:
     kind: anthropic

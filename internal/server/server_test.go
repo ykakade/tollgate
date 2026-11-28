@@ -190,6 +190,13 @@ tenants:
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serve(t, up, cfg, key, s)
+}
+
+// serve starts a Tollgate server with cfg in front of up. key is the client
+// key that cfg accepts.
+func serve(t *testing.T, up *httptest.Server, cfg *config.Config, key string, s setup) *env {
+	t.Helper()
 	adapters, err := NewAdapters(t.Context(), cfg.Providers, AdapterOptions{})
 	if err != nil {
 		t.Fatal(err)

@@ -107,6 +107,8 @@ Example with the prices of `claude-sonnet-5-5` in `pricing.yaml` (10 USD for eac
 - With 10 requests open at the same time, the budget can go over its limit by 2.80 USD, and the input error.
 
 To make the overspend smaller, set `reservation.output_tokens` to the `max_tokens` of your clients. Then a budget refuses requests earlier.
+The [Claude Code example](../examples/claude-code/README.md) sets it to 32,000.
+`TestClaudeCodeExampleHoldsSessionBudget` in `internal/server/example_test.go` loads that example and sends requests that use their full `max_tokens`. The 5 USD session budget admits 7 requests and the spend is 4.48 USD. With the default of 4,096, it admits 8 requests and the spend is 5.12 USD.
 
 A request without an output limit (OpenAI permits this) has no bound. Its output can be as large as the model allows.
 
