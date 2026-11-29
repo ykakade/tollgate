@@ -84,6 +84,8 @@ Open `http://127.0.0.1:9090`. Tollgate runs with in-process fake providers, 7 da
    claude
    ```
 
+   To do this step with one command and see the money left in a status line, run `TOLLGATE_KEY='YOUR_TOLLGATE_KEY' tollgate claude` instead. See [the Claude Code example](examples/claude-code/README.md#show-the-budget-in-claude-code).
+
 **Result:** Claude Code works as usual. The task `my-task` has a $5 session budget, the month has a $50 budget, and each request writes its cost to `data/usage.jsonl`. Open `http://127.0.0.1:9090` to see the spend.
 
 <details>

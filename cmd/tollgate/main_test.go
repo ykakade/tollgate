@@ -13,11 +13,15 @@ import (
 )
 
 // TestMain runs main instead of the tests when the test binary is started
-// by a test as a Tollgate process. See TestServeSIGTERM.
+// by a test as a Tollgate process (see TestServeSIGTERM), and acts as Claude
+// Code when it is started by the claude command (see TestRunClaude).
 func TestMain(m *testing.M) {
 	if os.Getenv("TOLLGATE_TEST_MAIN") == "1" {
 		main()
 		return
+	}
+	if os.Getenv(fakeClaudeEnv) == "1" {
+		os.Exit(fakeClaude())
 	}
 	os.Exit(m.Run())
 }
@@ -52,6 +56,9 @@ func TestRun(t *testing.T) {
 		{name: "validate missing file", args: []string{"config", "validate", "-config", "/no/such/file.yaml"}, wantCode: exitError, wantStderr: "does not exist. To make one, run"},
 		{name: "serve missing file", args: []string{"serve", "-config", "/no/such/file.yaml"}, wantCode: exitError, wantStderr: "does not exist."},
 		{name: "serve bad flag", args: []string{"serve", "-port", "1"}, wantCode: exitUsage, wantStderr: "flag provided but not defined"},
+		{name: "help lists claude", args: []string{"help"}, wantCode: exitOK, wantStdout: "claude            Start Claude Code through Tollgate"},
+		{name: "claude help", args: []string{"claude", "-h"}, wantCode: exitOK, wantStderr: "Usage: tollgate claude [flags] [-- claude arguments]"},
+		{name: "statusline with argument", args: []string{"statusline", "x"}, wantCode: exitUsage, wantStderr: `The argument "x" is not known.`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

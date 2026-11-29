@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Runaway agent detection. If the same failed tool use, with the same input and result, is in 5 of the last 10 tool turns of the conversation, Tollgate refuses the request with status 422 and the error type `runaway_detected`. The refused request reserves no money. A changed request, for example a new message from a person, can continue. The `runaway` configuration fields set the mode (`hard`, `soft` or `off`) and the limits. See [agent features](docs/agent-features.md#runaway-agent-detection) and ADR 0034.
 - The `runaway` kind of `tollgate_limit_rejections_total`, the `runaway` value of `denied_by` in the access log, and the `FuzzScan` fuzz target.
+- The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
+- The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
 
 ### Changed
 
