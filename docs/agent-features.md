@@ -8,6 +8,7 @@ Send `x-tollgate-session` with a stable ID for each task. IDs have 1 to 128 visi
 The tenant and the session ID identify the budget. Two tenants can use the same ID.
 
 Without that header, Tollgate derives an ID from the original system field and the messages through the first user message.
+For a Responses API request, Tollgate uses `prompt_cache_key` if the body has one. Codex CLI sets it to the ID of its conversation. Otherwise Tollgate uses `instructions` and the input items through the first user item ([ADR 0034](adr/0034-responses-api.md)).
 The ID starts with `auto-` and contains 32 hexadecimal digits from SHA-256. Prompt text does not enter the usage file.
 The hash uses the original JSON bytes, so changes to whitespace or the initial prompt can change the ID.
 Requests without a user message have no derived session. Use an explicit ID when the client changes its initial prompt.

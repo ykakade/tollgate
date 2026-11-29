@@ -80,7 +80,7 @@ Without `x-tollgate-session`, Tollgate derives a session ID from the original pr
 
 ### Reserve and settle
 
-1. Before Tollgate sends a request, it reserves the estimated cost against each budget ([ADR 0005](adr/0005-budgets.md)). The estimate is the cost of the input estimate and of the smaller of `max_tokens` and `reservation.output_tokens` ([ADR 0018](adr/0018-reservation-size.md)).
+1. Before Tollgate sends a request, it reserves the estimated cost against each budget ([ADR 0005](adr/0005-budgets.md)). The estimate is the cost of the input estimate and of the smaller of `max_tokens` (or `max_completion_tokens` or `max_output_tokens` of the OpenAI APIs) and `reservation.output_tokens` ([ADR 0018](adr/0018-reservation-size.md)).
 2. A hard budget admits the request only if the spend, with all open reservations, plus the new reservation is not more than the limit.
 3. After the response, Tollgate replaces the reservation with the real cost.
 

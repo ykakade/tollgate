@@ -77,11 +77,14 @@ func TestGoldenStreams(t *testing.T) {
 				}
 				e := newEnv(t, chunked(contentType, vbody, uint64(len(vname))), setup{})
 				path, reqBody := "/v1/chat/completions", `{"model":"gpt-test","messages":[]}`
-				if strings.HasPrefix(name, "anthropic") {
+				switch {
+				case strings.HasPrefix(name, "anthropic"):
 					path, reqBody = "/v1/messages", `{"model":"claude-test","max_tokens":100,"messages":[]}`
+				case strings.HasPrefix(name, "openai_responses"):
+					path, reqBody = "/v1/responses", `{"model":"gpt-test","input":[]}`
 				}
 				if stream {
-					reqBody = strings.Replace(reqBody, `"messages"`, `"stream":true,"messages"`, 1)
+					reqBody = strings.Replace(reqBody, `"model"`, `"stream":true,"model"`, 1)
 				}
 				resp, got := e.post(path, reqBody)
 				if resp.StatusCode != http.StatusOK {

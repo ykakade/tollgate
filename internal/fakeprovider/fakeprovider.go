@@ -1,5 +1,6 @@
 // Package fakeprovider implements a test server that speaks the wire formats
-// of the Anthropic Messages API and the OpenAI Chat Completions API.
+// of the Anthropic Messages API, the OpenAI Chat Completions API and the
+// OpenAI Responses API.
 //
 // The server always returns the same reply, in streaming and non-streaming
 // form, with usage fields that match the reply. Tests and benchmarks use it in
@@ -96,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/messages", s.handleMessages)
 	mux.HandleFunc("POST /v1/chat/completions", s.handleChatCompletions)
+	mux.HandleFunc("POST /v1/responses", s.handleResponses)
 	mux.HandleFunc("POST /v1/projects/{project}/locations/{location}/publishers/anthropic/models/{action}", s.handleVertex)
 	return mux
 }

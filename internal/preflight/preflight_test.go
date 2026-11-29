@@ -105,6 +105,8 @@ func TestDecodeMaxTokens(t *testing.T) {
 		{`{"model":"m","max_tokens":1e3}`, 0},
 		{`{"model":"m","max_tokens":99999999999999999999}`, 0},
 		{`{"model":"m","metadata":{"max_tokens":7}}`, 0},
+		{`{"model":"m","max_output_tokens":512}`, 512},
+		{`{"model":"m","max_output_tokens":0,"max_tokens":20}`, 20},
 	} {
 		r, err := Decode([]byte(tt.body))
 		if err != nil {
@@ -246,6 +248,52 @@ func TestPrefixHash(t *testing.T) {
 		`{"model":"m","messages":[]}`,
 		`{"model":"m","messages":[{"role":"system","content":"S"}]}`,
 		`{"model":"m","messages":"text"}`,
+	} {
+		if got := hash(none); got != "" {
+			t.Errorf("PrefixHash(%s) = %q, want empty", none, got)
+		}
+	}
+}
+
+func TestPrefixHashResponses(t *testing.T) {
+	hash := func(body string) string {
+		t.Helper()
+		r, err := Decode([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.PrefixHash()
+	}
+	turn1 := `{"model":"g","instructions":"Be brief.","input":[{"type":"message","role":"developer","content":"D"},{"type":"message","role":"user","content":"U"}]}`
+	turn2 := `{"model":"g","instructions":"Be brief.","input":[{"type":"message","role":"developer","content":"D"},{"type":"message","role":"user","content":"U"},{"type":"function_call_output","call_id":"c","output":"ok"}]}`
+	h := hash(turn1)
+	if len(h) != 32 || h != hash(turn2) {
+		t.Errorf("two turns of one session have the hashes %q and %q", h, hash(turn2))
+	}
+	if other := `{"model":"g","instructions":"Be long.","input":[{"type":"message","role":"developer","content":"D"},{"type":"message","role":"user","content":"U"}]}`; hash(other) == h {
+		t.Errorf("a different session has the same hash: %s", other)
+	}
+	if text := hash(`{"model":"g","input":"Say hello."}`); len(text) != 32 || text == hash(`{"model":"g","input":"Say bye."}`) {
+		t.Errorf("text input hash = %q", text)
+	}
+
+	// The prompt_cache_key member names the conversation, so it has
+	// priority over the input.
+	key1 := hash(`{"model":"g","prompt_cache_key":"conv-1","input":[{"role":"user","content":"U"}]}`)
+	key1b := hash(`{"model":"g","input":[{"role":"user","content":"V"}],"prompt_cache_key":"conv-1"}`)
+	key2 := hash(`{"model":"g","prompt_cache_key":"conv-2","input":[{"role":"user","content":"U"}]}`)
+	if len(key1) != 32 || key1 != key1b || key1 == key2 || key1 == hash(`{"model":"g","input":[{"role":"user","content":"U"}]}`) {
+		t.Errorf("prompt_cache_key hashes: %q %q %q", key1, key1b, key2)
+	}
+	// A Chat Completions body keeps the hash of its messages.
+	chat := `{"model":"g","messages":[{"role":"user","content":"U"}]}`
+	if hash(chat) != hash(`{"model":"g","prompt_cache_key":"conv-1","messages":[{"role":"user","content":"U"}]}`) {
+		t.Error("prompt_cache_key changed the hash of a Chat Completions body")
+	}
+	for _, none := range []string{
+		`{"model":"g","input":[]}`,
+		`{"model":"g","input":[{"role":"developer","content":"D"}]}`,
+		`{"model":"g","prompt_cache_key":"","input":[]}`,
 	} {
 		if got := hash(none); got != "" {
 			t.Errorf("PrefixHash(%s) = %q, want empty", none, got)

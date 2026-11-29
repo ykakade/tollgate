@@ -321,12 +321,17 @@ func (w *unmaskBody) finish(m *redact.Mapping) error {
 // placeholders.
 const unmaskBodyLimit = 8 << 20
 
-// redactFormat returns the stream format of the redact package for an API.
-func redactFormat(api config.API) string {
-	if api == config.APIAnthropic {
+// redactFormat returns the stream format of the redact package for an
+// endpoint.
+func redactFormat(ep endpoint) string {
+	switch {
+	case ep.api == config.APIAnthropic:
 		return redact.FormatAnthropic
+	case ep.responses:
+		return redact.FormatOpenAIResponses
+	default:
+		return redact.FormatOpenAI
 	}
-	return redact.FormatOpenAI
 }
 
 // stickyRequest sets the sticky routing entry of the request in r, if the

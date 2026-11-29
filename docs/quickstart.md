@@ -1,6 +1,6 @@
 # Quick start
 
-This page tells you how to install Tollgate, send a first request through it, and connect Claude Code.
+This page tells you how to install Tollgate, send a first request through it, and connect Claude Code or Codex CLI.
 
 ## Install a release binary
 
@@ -164,6 +164,38 @@ Prerequisites: Tollgate, Claude Code and an Anthropic API key.
 Result: Claude Code works as usual. Each request writes one log line and one usage event with its cost.
 
 If Claude Code shows `The API key is not valid`, make sure that `ANTHROPIC_AUTH_TOKEN` is the key that starts with `tg_`. See the [Claude Code example](../examples/claude-code/README.md) for session budgets and fallbacks.
+
+## Connect Codex CLI
+
+Goal: send the requests of Codex CLI through Tollgate.
+
+Prerequisites: Tollgate, Codex CLI and an OpenAI API key.
+
+1. Copy [`examples/codex-cli/tollgate.yaml`](../examples/codex-cli/tollgate.yaml) to your working directory.
+2. Make a key, and add the two lines that the command shows to the `keys` list:
+
+   ```sh
+   tollgate keys create -id codex
+   ```
+
+3. Start Tollgate with your OpenAI API key:
+
+   ```sh
+   export OPENAI_API_KEY='YOUR_OPENAI_API_KEY'
+   tollgate serve -config tollgate.yaml
+   ```
+
+4. Add the lines of [`examples/codex-cli/config.toml`](../examples/codex-cli/config.toml) to `~/.codex/config.toml`.
+5. In a different terminal, start Codex CLI with the Tollgate key:
+
+   ```sh
+   export TOLLGATE_API_KEY='YOUR_TOLLGATE_KEY'
+   codex
+   ```
+
+Result: Codex CLI works as usual. Each request to `/v1/responses` writes one log line and one usage event with its cost.
+
+If Codex CLI shows `The API key is not valid`, make sure that `TOLLGATE_API_KEY` is the key that starts with `tg_`. See the [Codex CLI example](../examples/codex-cli/README.md) for sessions and fallbacks.
 
 ## Try the demo stack
 

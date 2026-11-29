@@ -109,7 +109,7 @@ Each entry gives the prices of one model from a date:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `output_tokens` | number | `4096` | The largest number of output tokens that a request reserves against a budget. A request with a lower `max_tokens` reserves its `max_tokens`. The maximum value is 10,000,000. |
+| `output_tokens` | number | `4096` | The largest number of output tokens that a request reserves against a budget. A request with a lower `max_tokens` reserves its `max_tokens`. Tollgate also reads `max_completion_tokens` of the Chat Completions API and `max_output_tokens` of the Responses API. The maximum value is 10,000,000. |
 
 A larger value makes the [worst-case overspend](limits.md#worst-case-overspend) smaller. Then a budget refuses requests earlier. See [ADR 0018](adr/0018-reservation-size.md).
 
@@ -139,11 +139,13 @@ Do not put a provider key in the configuration file. Tollgate refuses keys in pl
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `model` | text | none | The model name that clients send in the `model` field. |
-| `api` | text | none | The API format of the route: `anthropic` for `/v1/messages`, `openai` for `/v1/chat/completions`. |
+| `api` | text | none | The API format of the route: `anthropic` for `/v1/messages`, `openai` for `/v1/chat/completions` and `/v1/responses`. |
 | `targets` | list | none | An ordered list of 1 to 10 targets. Tollgate skips blocked targets and applies the [retry rules](reliability.md). |
 | `timeouts` | mapping | | The four timeouts of the upstream request. |
 
 Two routes can have the same `model` only if they have a different `api`.
+
+An `openai` route serves `/v1/chat/completions` and `/v1/responses`. Each target of a route that Responses API clients use, such as Codex CLI, must support `/v1/responses`. See [ADR 0034](adr/0034-responses-api.md).
 
 ### targets
 

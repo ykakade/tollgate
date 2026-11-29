@@ -15,6 +15,9 @@ import (
 const (
 	FormatAnthropic = "anthropic"
 	FormatOpenAI    = "openai"
+	// FormatOpenAIResponses is the event stream of the OpenAI Responses
+	// API.
+	FormatOpenAIResponses = "openai_responses"
 )
 
 // maxStreamEventBytes is the largest event that a StreamUnmasker reads.
@@ -32,7 +35,8 @@ type heldKey struct {
 type held struct {
 	text string
 	// deltaType is the Anthropic delta type of the field, for example
-	// "text_delta".
+	// "text_delta", or the Responses API event type of the field, for
+	// example "response.output_text.delta".
 	deltaType string
 }
 
@@ -44,7 +48,10 @@ type held struct {
 //
 // For OpenAI streams, the unmasker restores the content and
 // reasoning_content text with this rule, and only complete placeholders in
-// other strings, for example the arguments of a tool call.
+// other strings, for example the arguments of a tool call. For Responses
+// API streams, it restores the output text, refusal, reasoning text and
+// reasoning summary text with this rule, and only complete placeholders in
+// other events.
 type StreamUnmasker struct {
 	m      *Mapping
 	format string
@@ -56,7 +63,7 @@ type StreamUnmasker struct {
 }
 
 // NewStreamUnmasker returns an unmasker that writes to w. The format is
-// FormatAnthropic or FormatOpenAI.
+// FormatAnthropic, FormatOpenAI or FormatOpenAIResponses.
 func (m *Mapping) NewStreamUnmasker(w io.Writer, format string) *StreamUnmasker {
 	return &StreamUnmasker{m: m, format: format, w: w, parser: sse.NewParser(maxStreamEventBytes), held: make(map[heldKey]*held)}
 }
@@ -99,11 +106,14 @@ func (u *StreamUnmasker) emit(name string, data []byte) {
 }
 
 func (u *StreamUnmasker) event(e sse.Event) {
-	if u.format == FormatAnthropic {
+	switch u.format {
+	case FormatAnthropic:
 		u.anthropic(e)
-		return
+	case FormatOpenAIResponses:
+		u.responses(e)
+	default:
+		u.openai(e)
 	}
-	u.openai(e)
 }
 
 // restore adds text to the held text of k, and returns the part that is
@@ -223,6 +233,72 @@ func (u *StreamUnmasker) openai(e sse.Event) {
 	}
 	top["choices"] = marshal(choices)
 	u.emit(e.Name, marshal(top))
+}
+
+// responsesDone maps each Responses API delta event type that the
+// unmasker holds to the event type that ends its text.
+var responsesDone = map[string]string{
+	"response.output_text.delta":            "response.output_text.done",
+	"response.refusal.delta":                "response.refusal.done",
+	"response.reasoning_text.delta":         "response.reasoning_text.done",
+	"response.reasoning_summary_text.delta": "response.reasoning_summary_text.done",
+}
+
+// responsesDelta maps each done event type to its delta event type.
+var responsesDelta = func() map[string]string {
+	m := make(map[string]string, len(responsesDone))
+	for delta, done := range responsesDone {
+		m[done] = delta
+	}
+	return m
+}()
+
+// responsesKey returns the key of the text field of a Responses API event:
+// its output item, content part and summary part.
+func responsesKey(deltaType string, top map[string]jsontext.Value) heldKey {
+	var item string
+	_ = json.Unmarshal(top["item_id"], &item)
+	return heldKey{
+		index: intValue(top["output_index"]),
+		field: deltaType + "\x00" + item + "\x00" + string(top["content_index"]) + "\x00" + string(top["summary_index"]),
+	}
+}
+
+func (u *StreamUnmasker) responses(e sse.Event) {
+	var top map[string]jsontext.Value
+	var typ string
+	if json.Unmarshal(e.Data, &top) != nil || json.Unmarshal(top["type"], &typ) != nil {
+		u.emit(e.Name, u.m.UnmaskJSON(e.Data))
+		return
+	}
+	if _, ok := responsesDone[typ]; ok {
+		var text string
+		if json.Unmarshal(top["delta"], &text) != nil {
+			u.emit(e.Name, u.m.UnmaskJSON(e.Data))
+			return
+		}
+		top["delta"] = quote(u.restore(responsesKey(typ, top), typ, text))
+		u.emit(e.Name, marshal(top))
+		return
+	}
+	if deltaType, ok := responsesDelta[typ]; ok {
+		if rest, _ := u.flush(responsesKey(deltaType, top)); rest != "" {
+			delta := make(map[string]jsontext.Value, len(top))
+			for k, v := range top {
+				if k != "text" && k != "sequence_number" {
+					delta[k] = v
+				}
+			}
+			delta["type"] = quote(deltaType)
+			delta["delta"] = quote(rest)
+			name := ""
+			if e.Name != "" {
+				name = deltaType
+			}
+			u.emit(name, marshal(delta))
+		}
+	}
+	u.emit(e.Name, u.m.UnmaskJSON(e.Data))
 }
 
 func intValue(v jsontext.Value) int {

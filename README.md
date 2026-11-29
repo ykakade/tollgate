@@ -194,7 +194,7 @@ The screenshots use synthetic data from `make dashboard-demo`. See the [admin AP
 | **Traffic controls** | Requests and tokens per minute for each tenant, with `ratelimit-*` and `retry-after` headers. Several copies share the counters through Redis. |
 | **Privacy** | Opt-in redaction of emails, card numbers, IP addresses, US SSNs, and your own patterns, with placeholders restored in the response. Logs and usage events hold no prompt text. |
 | **Exact response cache** | Opt-in for each route, and scoped by tenant. A hit costs no provider tokens. |
-| **Native APIs** | Anthropic `/v1/messages` and OpenAI `/v1/chat/completions`, with and without streaming. Targets: Anthropic, OpenAI, Claude on Vertex AI, and Ollama. |
+| **Native APIs** | Anthropic `/v1/messages`, OpenAI `/v1/chat/completions`, and the OpenAI Responses API `/v1/responses`, with and without streaming. Targets: Anthropic, OpenAI, Claude on Vertex AI, and Ollama. |
 | **Visibility** | An embedded dashboard, a JSONL usage file, `tollgate report`, Prometheus metrics, and OpenTelemetry traces with one span for each upstream attempt. |
 
 The [agent features](docs/agent-features.md) and [reliability](docs/reliability.md) guides give the exact behavior.
@@ -255,7 +255,7 @@ No. Logs and usage events hold IDs, token counts, timings, and costs, not prompt
 
 <br>
 
-Any client that sends the Anthropic Messages API or the OpenAI Chat Completions API and lets you set the base URL. Claude Code and the official Anthropic and OpenAI SDKs are tested. The OpenAI Responses API is not supported.
+Any client that sends the Anthropic Messages API, the OpenAI Chat Completions API, or the OpenAI Responses API and lets you set the base URL. Claude Code, Codex CLI, and the official Anthropic and OpenAI SDKs are tested. See the [Codex CLI example](examples/codex-cli/README.md).
 
 Anthropic routes send to Anthropic or Claude on Vertex AI. OpenAI routes send to OpenAI or Ollama. Tollgate does not translate between the two formats. See [configuration](docs/configuration.md).
 
@@ -286,6 +286,7 @@ The [documentation site](https://ykakade.github.io/tollgate/) has search and dar
 | Guide | Covers |
 | --- | --- |
 | [Quick start](docs/quickstart.md) | Installation, a first request, Claude Code, and the demos |
+| [Codex CLI example](examples/codex-cli/README.md) | Codex CLI through Tollgate with month and session budgets |
 | [Configuration](docs/configuration.md) | Providers, routes, tenants, keys, and every YAML field |
 | [Limits and budgets](docs/limits.md) | Reservations, Redis behavior, and overspend bounds |
 | [Reliability](docs/reliability.md) | Fallback rules, retries, circuit breakers, and timeouts |

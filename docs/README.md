@@ -8,6 +8,7 @@ Tollgate controls cost, rate limits, and provider failover for coding agents. Th
 | --- | --- |
 | Install Tollgate and send a first request | [Quick start](quickstart.md) |
 | Connect Claude Code | [Claude Code example](../examples/claude-code/README.md) |
+| Connect Codex CLI | [Codex CLI example](../examples/codex-cli/README.md) |
 | Configure providers, routes, and keys | [Configuration](configuration.md) |
 | Set budgets and understand their tolerances | [Rate limits and budgets](limits.md) |
 | Handle provider failures | [Reliability](reliability.md) |
@@ -18,7 +19,7 @@ Tollgate controls cost, rate limits, and provider failover for coding agents. Th
 
 ## Reference and design
 
-- [Architecture decision records](adr/README.md): 33 decisions, their alternatives, and consequences.
+- [Architecture decision records](adr/README.md): 34 decisions, their alternatives, and consequences.
 - [Glossary](glossary.md): terms used by the guides.
 - [Validation](m1-validation.md): acceptance checks and known limits.
 - [Terminal demo](demo/README.md): reproduce the failover recording.

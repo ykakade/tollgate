@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Support for the OpenAI Responses API at `POST /v1/responses`, with and without streaming, so that Codex CLI can use Tollgate. An `openai` route serves both `/v1/chat/completions` and `/v1/responses`. Responses requests have usage meters, budget reservations with `max_output_tokens`, stream budget cutoffs, `response.failed` error events, usage events, metrics, traces, redaction, and session IDs from `prompt_cache_key`. See ADR 0034.
+- OpenAI prices for `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini` and `gpt-5.3-codex` in `pricing.yaml`.
+- The Codex CLI example in `examples/codex-cli`, with a Tollgate configuration and a Codex CLI `config.toml`.
+- Responses API replies in the fake provider, golden streams for the Responses API, and OpenAI SDK tests for the Responses API through Tollgate.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added

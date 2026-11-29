@@ -29,9 +29,11 @@ func TestRecord(t *testing.T) {
 	openaiKey, openaiModel := os.Getenv("OPENAI_API_KEY"), os.Getenv("RECORD_OPENAI_MODEL")
 	anthropicURL := envOr("RECORD_ANTHROPIC_BASE_URL", "https://api.anthropic.com") + "/v1/messages"
 	openaiURL := envOr("RECORD_OPENAI_BASE_URL", "https://api.openai.com") + "/v1/chat/completions"
+	responsesURL := envOr("RECORD_OPENAI_BASE_URL", "https://api.openai.com") + "/v1/responses"
 
 	const weatherTool = `{"name":"get_weather","description":"Get the current weather in a location.","input_schema":{"type":"object","properties":{"location":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["location"]}}`
 	const openaiWeatherTool = `{"type":"function","function":{"name":"get_weather","description":"Get the current weather in a location.","parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}}}`
+	const responsesWeatherTool = `{"type":"function","name":"get_weather","description":"Get the current weather in a location.","parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}}`
 	recordings := []struct {
 		file, url, key, model, body string
 	}{
@@ -49,6 +51,12 @@ func TestRecord(t *testing.T) {
 			`{"model":%q,"stream":true,"stream_options":{"include_usage":true},"tools":[` + openaiWeatherTool + `],"messages":[{"role":"user","content":"What is the weather in Paris? Use the tool."}]}`},
 		{"openai_completion.json", openaiURL, openaiKey, openaiModel,
 			`{"model":%q,"messages":[{"role":"user","content":"Say hello in five words."}]}`},
+		{"openai_responses_text.sse", responsesURL, openaiKey, openaiModel,
+			`{"model":%q,"stream":true,"store":false,"input":"Say hello in five words."}`},
+		{"openai_responses_tool_call.sse", responsesURL, openaiKey, openaiModel,
+			`{"model":%q,"stream":true,"store":false,"reasoning":{"effort":"low","summary":"auto"},"tools":[` + responsesWeatherTool + `],"input":"What is the weather in Paris? Use the tool."}`},
+		{"openai_responses.json", responsesURL, openaiKey, openaiModel,
+			`{"model":%q,"store":false,"input":"Say hello in five words."}`},
 	}
 	client := &http.Client{Timeout: 2 * time.Minute}
 	for _, rec := range recordings {

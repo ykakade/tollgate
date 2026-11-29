@@ -40,7 +40,8 @@ type Request struct {
 	// Stream is true if the client asked for a stream.
 	Stream bool
 	// MaxTokens is the output token limit of the request: max_tokens, or
-	// max_completion_tokens of the OpenAI API, which has priority. It is 0
+	// max_completion_tokens of the Chat Completions API or
+	// max_output_tokens of the Responses API, which have priority. It is 0
 	// if the body has no limit, or a limit that is not a positive integer.
 	MaxTokens int64
 
@@ -57,6 +58,12 @@ type Request struct {
 	// system and messages are the values of the system and messages
 	// members, or zero.
 	system, messages span
+	// instructions and input are the values of the instructions and input
+	// members of a Responses API body, or zero.
+	instructions, input span
+	// promptCacheKey is the prompt_cache_key text of a Responses API body,
+	// or "".
+	promptCacheKey string
 }
 
 // Decode reads the fields of body. It returns an error that wraps one of
@@ -73,7 +80,7 @@ func Decode(body []byte) (*Request, error) {
 	}
 	r.objectStart = int(dec.InputOffset())
 	hasModel := false
-	var maxTokens, maxCompletion int64
+	var maxTokens, maxCompletion, maxOutput int64
 	for dec.PeekKind() != '}' {
 		// The offset is after the previous value and before its comma,
 		// or after the "{" for the first member.
@@ -89,18 +96,21 @@ func Decode(body []byte) (*Request, error) {
 			r.anthropicVersion = true
 		}
 		switch name {
-		case "max_tokens", "max_completion_tokens":
+		case "max_tokens", "max_completion_tokens", "max_output_tokens":
 			v, err := dec.ReadValue()
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
 			}
 			n := positiveInt(v)
-			if name == "max_tokens" {
+			switch name {
+			case "max_tokens":
 				maxTokens = n
-			} else {
+			case "max_completion_tokens":
 				maxCompletion = n
+			default:
+				maxOutput = n
 			}
-		case "model", "stream", "stream_options", "system", "messages":
+		case "model", "stream", "stream_options", "system", "messages", "instructions", "input", "prompt_cache_key":
 			v, err := dec.ReadValue()
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
@@ -138,6 +148,16 @@ func Decode(body []byte) (*Request, error) {
 				r.system = sp
 			case "messages":
 				r.messages = sp
+			case "instructions":
+				r.instructions = sp
+			case "input":
+				r.input = sp
+			case "prompt_cache_key":
+				if v.Kind() == '"' {
+					if k, err := jsontext.AppendUnquote(nil, v); err == nil {
+						r.promptCacheKey = string(k)
+					}
+				}
 			}
 		default:
 			if err := dec.SkipValue(); err != nil {
@@ -155,8 +175,10 @@ func Decode(body []byte) (*Request, error) {
 		return nil, ErrNoModel
 	}
 	r.MaxTokens = maxTokens
-	if maxCompletion > 0 {
-		r.MaxTokens = maxCompletion
+	for _, n := range []int64{maxOutput, maxCompletion} {
+		if n > 0 {
+			r.MaxTokens = n
+		}
 	}
 	return r, nil
 }
@@ -167,16 +189,42 @@ func Decode(body []byte) (*Request, error) {
 // depends on it too (ADR 0027). PrefixHash returns "" if the body has no
 // message with the role "user".
 //
+// A Responses API body has no messages member. For such a body, PrefixHash
+// uses the prompt_cache_key member, if the body has one, because agents
+// such as Codex CLI set it to the ID of the conversation. Otherwise it uses
+// the instructions member and the input items up to the first item with
+// the role "user", or the input text (ADR 0034).
+//
 // The result is 32 lowercase hex digits.
 func (r *Request) PrefixHash() string {
-	if r.messages == (span{}) {
-		return ""
+	switch {
+	case r.messages != (span{}):
+		return r.listHash("system", r.system, "messages", r.messages)
+	case r.promptCacheKey != "":
+		sum := sha256.Sum256([]byte("prompt_cache_key\x00" + r.promptCacheKey))
+		return hex.EncodeToString(sum[:16])
+	case r.input != (span{}) && r.body[r.input.start] == '"':
+		h := sha256.New()
+		h.Write([]byte("instructions\x00"))
+		h.Write(r.body[r.instructions.start:r.instructions.end])
+		h.Write([]byte("\x00input\x00"))
+		h.Write(r.body[r.input.start:r.input.end])
+		return hex.EncodeToString(h.Sum(nil)[:16])
+	case r.input != (span{}):
+		return r.listHash("instructions", r.instructions, "input", r.input)
 	}
+	return ""
+}
+
+// listHash returns the hash of the head member and the items of the list
+// member up to the first item with the role "user", or "" if the list has
+// no such item.
+func (r *Request) listHash(headName string, head span, listName string, list span) string {
 	h := sha256.New()
-	h.Write([]byte("system\x00"))
-	h.Write(r.body[r.system.start:r.system.end])
-	h.Write([]byte("\x00messages\x00"))
-	dec := jsontext.NewDecoder(bytes.NewReader(r.body[r.messages.start:r.messages.end]))
+	h.Write([]byte(headName + "\x00"))
+	h.Write(r.body[head.start:head.end])
+	h.Write([]byte("\x00" + listName + "\x00"))
+	dec := jsontext.NewDecoder(bytes.NewReader(r.body[list.start:list.end]))
 	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '[' {
 		return ""
 	}

@@ -51,6 +51,7 @@ func post(t *testing.T, srv *httptest.Server, path, body string) (int, http.Head
 const (
 	anthropicBody = `{"model":"claude-test","max_tokens":64,"messages":[{"role":"user","content":"Say hello."}]}`
 	openaiBody    = `{"model":"gpt-test","messages":[{"role":"user","content":"Say hello."}]}`
+	responsesBody = `{"model":"gpt-test","input":[{"role":"user","content":"Say hello."}]}`
 )
 
 func withField(body, field string) string {
@@ -71,6 +72,9 @@ func TestGolden(t *testing.T) {
 		{"openai_stream", "/v1/chat/completions", withField(openaiBody, `"stream":true`), "text/event-stream"},
 		{"openai_stream_usage", "/v1/chat/completions", withField(openaiBody, `"stream":true,"stream_options":{"include_usage":true}`), "text/event-stream"},
 		{"openai_max_completion_tokens", "/v1/chat/completions", withField(openaiBody, `"max_tokens":5,"max_completion_tokens":2`), "application/json"},
+		{"responses", "/v1/responses", responsesBody, "application/json"},
+		{"responses_stream", "/v1/responses", withField(responsesBody, `"stream":true`), "text/event-stream"},
+		{"responses_max_output_tokens", "/v1/responses", withField(responsesBody, `"stream":true,"max_output_tokens":2`), "text/event-stream"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,6 +221,56 @@ func TestOpenAIStreamContent(t *testing.T) {
 	}
 }
 
+func TestResponsesStreamContent(t *testing.T) {
+	_, _, body := post(t, newTestServer(t), "/v1/responses", withField(responsesBody, `"stream":true`))
+	events := parseEvents(t, body)
+	var text strings.Builder
+	var final struct {
+		Response struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Output []struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"output"`
+			Usage struct {
+				InputTokens  int `json:"input_tokens"`
+				OutputTokens int `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"response"`
+	}
+	for i, ev := range events {
+		var v struct {
+			Type           string `json:"type"`
+			SequenceNumber int    `json:"sequence_number"`
+			Delta          string `json:"delta"`
+		}
+		if err := json.Unmarshal([]byte(ev.data), &v); err != nil {
+			t.Fatalf("event %q has data that is not valid JSON: %v", ev.name, err)
+		}
+		if v.Type != ev.name || v.SequenceNumber != i {
+			t.Errorf("event %d %q has type %q and sequence number %d", i, ev.name, v.Type, v.SequenceNumber)
+		}
+		if ev.name == "response.output_text.delta" {
+			text.WriteString(v.Delta)
+		}
+	}
+	last := events[len(events)-1]
+	if events[0].name != "response.created" || last.name != "response.completed" {
+		t.Fatalf("first event %q, last event %q", events[0].name, last.name)
+	}
+	if err := json.Unmarshal([]byte(last.data), &final); err != nil {
+		t.Fatal(err)
+	}
+	if text.String() != Reply || final.Response.Output[0].Content[0].Text != Reply || final.Response.Status != "completed" || final.Response.ID == "" {
+		t.Errorf("text %q, final response %+v", text.String(), final.Response)
+	}
+	if want := len(splitReply(Reply)); final.Response.Usage.OutputTokens != want || final.Response.Usage.InputTokens != inputTokens([]byte(withField(responsesBody, `"stream":true`))) {
+		t.Errorf("usage = %+v, want %d output tokens", final.Response.Usage, want)
+	}
+}
+
 func TestInputTokens(t *testing.T) {
 	tests := []struct {
 		body string
@@ -250,6 +304,9 @@ func TestErrors(t *testing.T) {
 		{"openai bad json", "/v1/chat/completions", `{`, http.StatusBadRequest, `{"error":{"message":"The request body is not valid JSON.","type":"invalid_request_error","param":null,"code":null}}`},
 		{"openai no model", "/v1/chat/completions", `{"messages":[{}]}`, http.StatusBadRequest, `"message":"The model field is missing.`},
 		{"openai no messages", "/v1/chat/completions", `{"model":"m"}`, http.StatusBadRequest, `"message":"The messages field is missing`},
+		{"responses bad json", "/v1/responses", `{`, http.StatusBadRequest, `"message":"The request body is not valid JSON."`},
+		{"responses no model", "/v1/responses", `{"input":"hi"}`, http.StatusBadRequest, `"message":"The model field is missing.`},
+		{"responses no input", "/v1/responses", `{"model":"m","input":[]}`, http.StatusBadRequest, `"message":"The input field is missing`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,7 +323,7 @@ func TestErrors(t *testing.T) {
 
 func TestMethodNotAllowed(t *testing.T) {
 	srv := newTestServer(t)
-	for _, path := range []string{"/v1/messages", "/v1/chat/completions"} {
+	for _, path := range []string{"/v1/messages", "/v1/chat/completions", "/v1/responses"} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -314,6 +371,8 @@ func TestDelays(t *testing.T) {
 		{"anthropic body", "/v1/messages", anthropicBody},
 		{"openai stream", "/v1/chat/completions", withField(openaiBody, `"stream":true`)},
 		{"openai body", "/v1/chat/completions", openaiBody},
+		{"responses stream", "/v1/responses", withField(responsesBody, `"stream":true`)},
+		{"responses body", "/v1/responses", responsesBody},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			start := time.Now()

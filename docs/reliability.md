@@ -168,6 +168,6 @@ If startup fails, read the credential error. If Vertex refuses the request, chec
 
 For a local model, use `kind: ollama` with an OpenAI route. It needs no provider key and defaults to `http://localhost:11434`.
 An Ollama target without a price entry costs 0, including for tenants with budgets. An explicit entry overrides that price.
-Tollgate adds `stream_options.include_usage` to OpenAI streams, including Ollama streams.
+Tollgate adds `stream_options.include_usage` to Chat Completions streams, including Ollama streams. It does not change Responses API requests, because their last event always has the usage.
 
 The protocol details follow the [Claude cloud documentation](https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed) and [Ollama compatibility documentation](https://docs.ollama.com/api/openai-compatibility).
