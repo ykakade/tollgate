@@ -123,10 +123,9 @@ func TestCacheLoss(t *testing.T) {
 	}
 }
 
-// longStream returns an upstream handler that sends an Anthropic stream
-// with 100 input tokens and n text deltas of 8 bytes. It counts the
-// requests that the client canceled.
-func longStream(n int, canceled *atomic.Int64) http.HandlerFunc {
+// longStream sends enough Anthropic text deltas to exhaust the test budgets,
+// then keeps the stream open until the gateway closes it.
+func longStream(canceled *atomic.Int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -138,13 +137,14 @@ func longStream(n int, canceled *atomic.Int64) http.HandlerFunc {
 			return rc.Flush() == nil
 		}
 		write("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-upstream\",\"usage\":{\"input_tokens\":100,\"output_tokens\":1}}}\n\n")
-		for range n {
+		for range 512 {
 			if r.Context().Err() != nil || !write("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"abcdefgh\"}}\n\n") {
 				canceled.Add(1)
 				return
 			}
 		}
-		write("event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":" + fmt.Sprint(2*n) + "}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+		<-r.Context().Done()
+		canceled.Add(1)
 	}
 }
 
@@ -152,7 +152,7 @@ func TestSessionBudgetCutoff(t *testing.T) {
 	var canceled atomic.Int64
 	c := &capture{}
 	store := limiter.NewMemory()
-	e := newEnv(t, longStream(2000, &canceled), setup{
+	e := newEnv(t, longStream(&canceled), setup{
 		tenant: "    budgets: [{window: session, limit_usd: 0.0005}]",
 		top:    "reservation: {output_tokens: 10}",
 		prices: testPrices,

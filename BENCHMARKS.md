@@ -42,7 +42,7 @@ The script `bench/run.sh` starts these processes on one machine:
 - **The mock upstream.** It is the [fake provider](cmd/fakeprovider) of this repository. It speaks the Anthropic Messages API and the OpenAI Chat Completions API, and it returns a fixed 6-token reply with no delay. So all the latency above the `direct` row comes from the proxy.
 - **The proxy.** Each target runs alone, one after the other:
   - `direct`: no proxy. The load generator sends to the mock upstream. This is the baseline.
-  - `tollgate`: Tollgate from the benchmark run, with [`bench/tollgate.yaml`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/tollgate.yaml). It has the controls of the Claude Code quick start: key authentication, a hard month budget and a hard session budget, a derived session ID, and one usage event in a JSONL file for each request. It also writes one access log line for each request.
+  - `tollgate`: Tollgate from the benchmark run, with `bench/tollgate.yaml`. It has the controls of the Claude Code quick start: key authentication, a hard month budget and a hard session budget, a derived session ID, and one usage event in a JSONL file for each request. It also writes one access log line for each request.
   - `litellm`: the LiteLLM proxy with [`bench/litellm/config.yaml`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/litellm/config.yaml) and 1 worker, the LiteLLM default. It has a master key and no database. It uses the settings of the [LiteLLM production guide](https://docs.litellm.ai/docs/proxy/prod) that apply without a database: `LITELLM_MODE=PRODUCTION`, `LITELLM_LOG=ERROR`, `disable_error_logs`, and uvicorn on uvloop.
   - `litellm-4w`: the same LiteLLM configuration with 4 workers, one for each CPU of the proxy.
 - **The load generator.** It is [`bench/loadgen`](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench/loadgen), a Go program. It keeps a fixed number of requests in flight on keep-alive connections, and it checks the status and the body of each response. It counts a request only if the request starts and ends in the measurement window.
@@ -65,7 +65,7 @@ The scenarios with 1 request in flight measure the added latency without queues.
 
 ## Machine
 
-The run of 2026-11-28 used this machine. The script wrote these details to [`bench/results/machine.txt`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/results/machine.txt).
+The run of 2026-11-28 used this machine. The script wrote these details to `bench/results/machine.txt`.
 
 ```text
 date: 2026-11-28T23:05:19Z

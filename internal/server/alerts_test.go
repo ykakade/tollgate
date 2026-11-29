@@ -401,7 +401,7 @@ func TestAlertFiresOnceAcrossCopies(t *testing.T) {
 // key.
 func TestKeyBudgetCutoff(t *testing.T) {
 	var canceled atomic.Int64
-	e := newEnv(t, longStream(2000, &canceled), setup{
+	e := newEnv(t, longStream(&canceled), setup{
 		tenant: "    budgets: [{window: month, limit_usd: 10}]",
 		key:    ", budgets: [{window: month, limit_usd: 0.0005}]",
 		top:    "reservation: {output_tokens: 10}",
