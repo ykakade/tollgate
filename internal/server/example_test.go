@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ykakade/tollgate/internal/auth"
@@ -68,6 +71,63 @@ func TestClaudeCodeExampleHoldsSessionBudget(t *testing.T) {
 				t.Errorf("spend %d micro-USD, limit %d: over the limit = %v, want %v", spend, limit, got, tt.overLimit)
 			}
 		})
+	}
+}
+
+// TestClaudeCodeExampleParallelCachedTurns sends parallel turns of one
+// Claude Code session with a cached context of about 150,000 tokens, as
+// subagents do, through examples/claude-code/tollgate.yaml. The turns stay
+// open until all of them are admitted or refused, so each holds its
+// reservation. With the cache ratio of the session (ADR 0038), a turn
+// reserves about 0.67 USD (0.03 USD of cache reads and 0.64 USD of output)
+// instead of 1.24 USD, and the 5 USD session budget admits 7 parallel
+// turns instead of 3.
+func TestClaudeCodeExampleParallelCachedTurns(t *testing.T) {
+	const parallel = 12
+	body := `{"model":"claude-opus-5-5","max_tokens":32000,"stream":false,"messages":[{"role":"user","content":"` + strings.Repeat("x ", 300_000) + `"}]}`
+	const reply = `{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":10,"cache_read_input_tokens":150000,"output_tokens":500}}`
+	release := make(chan struct{})
+	var open atomic.Int64
+	var calls atomic.Int64
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) > 1 {
+			open.Add(1)
+			<-release
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(reply))
+	}))
+	t.Cleanup(up.Close)
+	cfg, key := loadClaudeCodeExample(t, up.URL)
+	cfg.Server.MaxBodyBytes = 4 << 20
+	e := serve(t, up, cfg, key, setup{store: limiter.NewMemory(), now: fixedNow, usage: &capture{}})
+	send := func() int {
+		req := e.request(t.Context(), "/v1/messages", body)
+		req.Header.Set("X-Tollgate-Session", "my-task")
+		resp, got := e.do(req)
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPaymentRequired {
+			t.Errorf("status %d, body %s", resp.StatusCode, got)
+		}
+		return resp.StatusCode
+	}
+	// The first turn reads the cache and sets the cache ratio.
+	if code := send(); code != http.StatusOK {
+		t.Fatalf("first turn: status %d", code)
+	}
+	var refused atomic.Int64
+	var wg sync.WaitGroup
+	for range parallel {
+		wg.Go(func() {
+			if send() == http.StatusPaymentRequired {
+				refused.Add(1)
+			}
+		})
+	}
+	waitFor(t, func() bool { return open.Load()+refused.Load() == parallel })
+	close(release)
+	wg.Wait()
+	if got := open.Load(); got != 7 {
+		t.Errorf("admitted %d parallel turns, want 7 (refused %d)", got, refused.Load())
 	}
 }
 

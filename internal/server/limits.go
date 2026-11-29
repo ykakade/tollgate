@@ -49,11 +49,11 @@ type tenantPolicy struct {
 
 // admission is the result of the limit check of one request.
 type admission struct {
-	// prices and costs hold the price and the estimated cost of each
-	// target. est has the largest cost, so the reservation covers each
-	// target (ADR 0021).
+	// prices and ests hold the price and the estimate of each target. est
+	// covers the estimate of each target, so the reservation covers each
+	// target (ADR 0021 and ADR 0038).
 	prices  []*pricing.Entry
-	costs   []int64
+	ests    []budget.Estimate
 	est     budget.Estimate
 	rates   []limiter.Rate
 	budgets []limiter.Budget
@@ -68,6 +68,21 @@ type admission struct {
 // counted reports whether the request uses the store.
 func (a *admission) counted() bool {
 	return len(a.rates) > 0 || len(a.budgets) > 0 || a.sticky != ""
+}
+
+// cacheRatio returns the cache ratio of the session, in permille, from the
+// sticky routing entry that Admit read (ADR 0038).
+func (a *admission) cacheRatio() int64 {
+	return limiter.CacheRatio(a.decision.Sticky)
+}
+
+// reserved returns the reservation of budget j: what Admit added to its
+// counter.
+func (a *admission) reserved(j int) int64 {
+	if j < len(a.decision.Reserved) {
+		return a.decision.Reserved[j]
+	}
+	return a.budgets[j].Amount
 }
 
 // admit checks the rate limits and budgets of the request and reserves its
@@ -185,34 +200,31 @@ func (s *Server) newAdmission(x *exchange, ep endpoint, tp *tenantPolicy, list *
 	a := &admission{}
 	a.est = a.price(s, list, pre, bodyLen, now)
 	if ep.metered {
-		a.budgets, a.used = budget.Budgets(tp.owners(tenant, x.identity.KeyID), x.session, now, a.est.Cost)
+		a.budgets, a.used = budget.Budgets(tp.owners(tenant, x.identity.KeyID), x.session, now, a.est)
 	} else {
 		// The response has no usage, so the request reserves nothing.
 		a.est = budget.Estimate{}
 	}
 	a.rates = budget.Rates(tenant, tp.limits, a.est.Tokens(), ep.metered)
 	req := &limiter.Request{Now: now, Rates: a.rates, Budgets: a.budgets}
-	a.sticky = stickyRequest(req, tenant, x.session, list, ep.metered)
+	a.sticky = stickyRequest(req, tenant, x.session, list, ep.metered, len(a.budgets) > 0)
 	return a, req
 }
 
 // price sets the targets of the admission to list, with the price and the
-// estimated cost of each target. It returns the estimate with the largest
-// cost, so that a reservation of it covers each target (ADR 0021).
+// estimate of each target. It returns an estimate that covers each target
+// at each cache ratio, so that a reservation of it covers each target (ADR
+// 0021 and ADR 0038).
 func (a *admission) price(s *Server, list *targetList, pre *preflight.Request, bodyLen int, now time.Time) budget.Estimate {
 	a.list = list
-	a.prices, a.costs = nil, nil
-	var largest budget.Estimate
-	for i, t := range list.targets {
+	a.prices, a.ests = nil, nil
+	input := pre.EstimateInputTokens(bodyLen)
+	for _, t := range list.targets {
 		price := s.prices.Find(t.Provider, t.kind, t.Model, now)
-		est := budget.NewEstimate(price, preflight.EstimateInputTokens(bodyLen), pre.MaxTokens, s.reserveOutput)
 		a.prices = append(a.prices, price)
-		a.costs = append(a.costs, est.Cost)
-		if i == 0 || est.Cost > largest.Cost {
-			largest = est
-		}
+		a.ests = append(a.ests, budget.NewEstimate(price, input, pre.MaxTokens, s.reserveOutput))
 	}
-	return largest
+	return budget.Cover(a.ests)
 }
 
 // storeDown sends the 503 response when the limit store is not available.
@@ -271,7 +283,7 @@ func rateHeader(d limiter.Decision) http.Header {
 func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 	var tokens int64
 	if x.usageKnown && x.served >= 0 {
-		x.cost = budget.Charge(a.prices[x.served], x.usage, x.estimated || x.incomplete, a.costs[x.served])
+		x.cost = budget.Charge(a.prices[x.served], x.usage, x.estimated || x.incomplete, a.ests[x.served].At(a.cacheRatio()))
 		tokens = totalTokens(x.usage)
 		if x.prevTarget >= 0 && x.prevTarget != x.served {
 			x.switched = true
@@ -285,7 +297,13 @@ func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 	st := &limiter.Settlement{Now: s.now(), Minute: a.decision.Minute, Local: a.decision.Local}
 	if a.sticky != "" && x.served >= 0 && x.status >= 200 && x.status < 300 {
 		t := a.list.targets[x.served]
-		st.Sticky = &limiter.Entry{Key: a.sticky, Value: stickyValue(x.served, t), TTL: t.cacheTTL}
+		ratio := a.cacheRatio()
+		if x.usageKnown && !x.estimated {
+			if r, ok := budget.CacheRatio(x.usage); ok {
+				ratio = r
+			}
+		}
+		st.Sticky = &limiter.Entry{Key: a.sticky, Value: limiter.StickyValue(stickyValue(x.served, t), ratio), TTL: t.cacheTTL}
 	}
 	for _, r := range a.rates {
 		if r.Key == budget.TokensKey(x.identity.TenantID) {
@@ -294,8 +312,8 @@ func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 	}
 	spend := make([]int64, len(a.budgets))
 	for j, b := range a.budgets {
-		st.Budgets = append(st.Budgets, limiter.Adjust{Key: b.Key, Delta: x.cost - b.Amount, TTL: b.TTL})
-		spend[j] = a.decision.Spend[j] - b.Amount + x.cost
+		st.Budgets = append(st.Budgets, limiter.Adjust{Key: b.Key, Delta: x.cost - a.reserved(j), TTL: b.TTL})
+		spend[j] = a.decision.Spend[j] - a.reserved(j) + x.cost
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()

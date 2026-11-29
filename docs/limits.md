@@ -283,15 +283,35 @@ Near the limit, a request keeps the reservation of the requested model until it 
 
 ### Reserve and settle
 
-1. Before Tollgate sends a request, it reserves the estimated cost against each budget ([ADR 0005](adr/0005-budgets.md)). The estimate is the cost of the input estimate and of the smaller of `max_tokens` (or `max_completion_tokens` or `max_output_tokens` of the OpenAI APIs) and `reservation.output_tokens` ([ADR 0018](adr/0018-reservation-size.md)).
+1. Before Tollgate sends a request, it reserves the estimated cost against each budget ([ADR 0005](adr/0005-budgets.md)). The estimate is the cost of the input estimate and of the smaller of `max_tokens` (or `max_completion_tokens` or `max_output_tokens` of the OpenAI APIs) and `reservation.output_tokens` ([ADR 0018](adr/0018-reservation-size.md)). The input estimate uses the cache ratio of the session, see [cache-aware reservations](#cache-aware-reservations).
 2. A hard budget admits the request only if the spend, with all open reservations, plus the new reservation is not more than the limit.
 3. After the response, Tollgate replaces the reservation with the real cost.
 
 These cases change step 3:
 
 - If the provider sends an error status, or no response, the request costs 0. Tollgate removes the reservation.
-- If the provider sends a successful response with no usage, the cost is the larger of the reservation and the cost of the input estimate. The usage event has `usage_estimated: true`.
+- If the provider sends a successful response with no usage, the cost is the larger of the reservation and the cost of the input estimate, with the cache ratio of the session as cache reads. The usage event has `usage_estimated: true`.
 - If the response stops after its first byte, for example because the client disconnects or the provider fails, the usage is not complete. The provider can charge for output that Tollgate did not receive. The cost is then the larger of the reservation and the cost of the usage that Tollgate received.
+
+### Cache-aware reservations
+
+Agents send most of their context again in each turn, and the provider reads it from its prompt cache at a much lower price. Tollgate prices the input estimate with the cache ratio of the session ([ADR 0038](adr/0038-cache-aware-reservations.md)):
+
+1. After each successful request of a session, Tollgate keeps its cache ratio: the cache read tokens divided by the input, cache read and cache write tokens. It keeps the ratio in the sticky routing entry of the session, which expires with the `cache_ttl` of the target.
+2. The next request of the session reserves that part of its input estimate at the cache read price, and the rest at the input price. The limit store applies the ratio in the same atomic call that checks the budgets.
+
+A request without a session ID, the first request of a session, and the first request after the cache expires reserve all input at the input price. Cache writes do not count for the ratio, so the second turn of a session, which reads what the first turn wrote, also reserves at the full price.
+
+Example with `claude-sonnet-5-5` and a 150,000-token context that the provider has in its cache, measured with `tollgate demo`:
+
+| | Reservation of one turn | 8 parallel turns of a session with a 2 USD hard budget |
+| --- | --- | --- |
+| Full input price | 0.341 USD | 5 admitted, 3 refused with status 402 |
+| Cache ratio of the session | 0.056 USD | 8 admitted |
+
+The real cost of each turn was 0.015 USD.
+
+The input estimate also leaves out the base64 data of images, because the providers count an image by its pixels and not by its bytes. Each image counts as the smaller of its byte estimate and 4,800 tokens. A base64 PDF document keeps its bytes in the estimate.
 
 ### Worst-case overspend
 
@@ -302,7 +322,7 @@ A hard budget can go over its limit, because the real output of a request can be
 + (real input tokens − estimated input tokens) × input price, if the estimate is too low
 ```
 
-Cache writes cost more than input tokens, so a cache write adds its extra price to the second line.
+Cache writes cost more than input tokens, so a cache write adds its extra price to the second line. A request that reads less of the cache than the cache ratio of its session predicts, for example after a change of the system prompt or a fallback to another target, adds its input tokens that the cache did not read, at the input price less the cache read price. An image that the provider counts at more than 4,800 tokens adds the extra tokens at the input price.
 
 Example with the prices of `claude-sonnet-5-5` in `pricing.yaml` (10 USD for each million output tokens), the default `reservation.output_tokens` of 4,096, and clients that send `max_tokens: 32000`:
 
@@ -310,7 +330,8 @@ Example with the prices of `claude-sonnet-5-5` in `pricing.yaml` (10 USD for eac
 - With 10 requests open at the same time, the budget can go over its limit by 2.80 USD, and the input error.
 
 To make the overspend smaller, set `reservation.output_tokens` to the `max_tokens` of your clients. Then a budget refuses requests earlier.
-The [Claude Code example](../examples/claude-code/README.md) sets it to 32,000.
+The [Claude Code example](../examples/claude-code/README.md) sets it to 32,000. With the cache ratio, a turn of a 150,000-token cached `claude-opus-5-5` context then reserves about 0.67 USD: 0.03 USD of cache reads and 0.64 USD of output. The 5 USD session budget of the example admits 7 such turns in parallel, and 3 without the cache ratio (`TestClaudeCodeExampleParallelCachedTurns`).
+The default stays 4,096, because most agent turns use far fewer output tokens than their `max_tokens`, and a larger default would refuse parallel turns of a cached session again. The stream cutoff below limits the output of each stream.
 `TestClaudeCodeExampleHoldsSessionBudget` in `internal/server/example_test.go` loads that example and sends requests that use their full `max_tokens`. The 5 USD session budget admits 7 requests and the spend is 4.48 USD. With the default of 4,096, it admits 8 requests and the spend is 5.12 USD.
 
 A request without an output limit (OpenAI permits this) has no bound. Its output can be as large as the model allows.

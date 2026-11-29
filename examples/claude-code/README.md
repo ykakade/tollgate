@@ -40,6 +40,8 @@ Result: Claude Code works as usual. Tollgate writes one log line for each reques
 
 The example sets `reservation.output_tokens` to 32,000, the `max_tokens` that Claude Code sends. Each request reserves its full output before it goes to Anthropic. Then the output of a response cannot take the spend over a hard budget. Only an error in the input estimate can add a small overspend. If you set `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, set `reservation.output_tokens` to the same value. See [worst-case overspend](../../docs/limits.md#worst-case-overspend).
 
+The input part of the reservation uses the cache ratio of the session. A turn of a 150,000-token context that Anthropic has in its prompt cache reserves about 0.67 USD with `claude-opus-5-5`: 0.03 USD of cache reads and 0.64 USD of output. The 5 USD session budget then admits 7 parallel turns, for example of subagents. See [cache-aware reservations](../../docs/limits.md#cache-aware-reservations).
+
 If the month budget or the session budget has no money left, Claude Code shows an error with the type `budget_exceeded`. To continue, increase `limit_usd`, or start a new session with a new value of `x-tollgate-session`. Then restart Tollgate if you changed the file.
 
 If Claude Code shows `The key cannot use the model`, read the model name in the message. Add a route for that model, and add the model to the `models` list of the tenant. Then restart Tollgate.

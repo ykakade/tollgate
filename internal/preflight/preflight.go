@@ -67,6 +67,10 @@ type Request struct {
 	// promptCacheKey is the prompt_cache_key text of a Responses API body,
 	// or "".
 	promptCacheKey string
+	// imageBytes is the number of body bytes of base64 image data, and
+	// imageTokens the input token estimate of those images.
+	imageBytes  int
+	imageTokens int64
 }
 
 // Decode reads the fields of body. It returns an error that wraps one of
@@ -178,6 +182,9 @@ func Decode(body []byte) (*Request, error) {
 	}
 	if !hasModel || r.Model == "" {
 		return nil, ErrNoModel
+	}
+	if bytes.Contains(body, []byte("base64")) {
+		r.imageBytes, r.imageTokens = scanImages(body)
 	}
 	r.MaxTokens = maxTokens
 	for _, n := range []int64{maxOutput, maxCompletion} {
@@ -452,8 +459,121 @@ func (r *Request) includeUsageEdit() (edit, bool, error) {
 // measurements give better ratios.
 const bytesPerToken = 4
 
+// MaxImageTokens is the input token estimate of one base64 image. The
+// providers count an image by its pixels, not by its bytes. Claude models
+// use at most about 4,784 tokens for one image, and OpenAI models fewer.
+// An image with less data counts its bytes as text (ADR 0038).
+const MaxImageTokens = 4800
+
 // EstimateInputTokens returns an estimate of the input tokens of a body
 // with n bytes. Tollgate uses it when the provider reports no usage.
 func EstimateInputTokens(n int) int64 {
 	return int64((n + bytesPerToken - 1) / bytesPerToken)
+}
+
+// EstimateInputTokens returns an estimate of the input tokens of the body
+// of r, sent with n bytes. n can differ from the size of the decoded body,
+// for example after a change of the model name. The bytes of base64 image
+// data do not count as text: each image counts at most MaxImageTokens.
+func (r *Request) EstimateInputTokens(n int) int64 {
+	return EstimateInputTokens(max(n-r.imageBytes, 0)) + r.imageTokens
+}
+
+// scanImages returns the number of bytes of base64 image data in body, and
+// the token estimate of those images. An image is an object with "type":
+// "base64", a media_type that starts with "image/" and a data string (the
+// Messages API), or a string that is a data URL of an image (the OpenAI
+// APIs). A document, such as a PDF, is not an image: the provider reads
+// its text, so its bytes stay in the estimate. On a decode error, the
+// result is what scanImages found before the error.
+func scanImages(body []byte) (int, int64) {
+	var sum int
+	var tokens int64
+	add := func(n int) {
+		sum += n
+		tokens += min(EstimateInputTokens(n), MaxImageTokens)
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(body))
+	var walk func() error
+	walk = func() error {
+		switch dec.PeekKind() {
+		case '{':
+			if _, err := dec.ReadToken(); err != nil {
+				return err
+			}
+			var base64Source, image bool
+			data := 0
+			for dec.PeekKind() != '}' {
+				tok, err := dec.ReadToken()
+				if err != nil {
+					return err
+				}
+				name := tok.String()
+				if dec.PeekKind() != '"' {
+					if err := walk(); err != nil {
+						return err
+					}
+					continue
+				}
+				v, err := dec.ReadValue()
+				if err != nil {
+					return err
+				}
+				switch {
+				case name == "type":
+					base64Source = string(v) == `"base64"`
+				case name == "media_type":
+					image = bytes.HasPrefix(v, []byte(`"image/`))
+				case name == "data":
+					data = len(v)
+				case isImageURL(v):
+					add(len(v))
+				}
+			}
+			if _, err := dec.ReadToken(); err != nil {
+				return err
+			}
+			if base64Source && image && data > 0 {
+				add(data)
+			}
+		case '[':
+			if _, err := dec.ReadToken(); err != nil {
+				return err
+			}
+			for dec.PeekKind() != ']' {
+				if err := walk(); err != nil {
+					return err
+				}
+			}
+			if _, err := dec.ReadToken(); err != nil {
+				return err
+			}
+		case '"':
+			v, err := dec.ReadValue()
+			if err != nil {
+				return err
+			}
+			if isImageURL(v) {
+				add(len(v))
+			}
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	_ = walk()
+	return sum, tokens
+}
+
+// isImageURL reports whether the JSON string v is a base64 data URL of an
+// image, for example "data:image/png;base64,iVBOR...".
+func isImageURL(v jsontext.Value) bool {
+	const prefix = `"data:image/`
+	if !bytes.HasPrefix(v, []byte(prefix)) {
+		return false
+	}
+	head := v[:min(len(v), 128)]
+	return bytes.Contains(head, []byte(";base64,"))
 }

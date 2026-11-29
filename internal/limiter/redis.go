@@ -72,7 +72,7 @@ func (s *Redis) Close() error {
 func (s *Redis) Admit(ctx context.Context, r *Request) (Decision, error) {
 	n, elapsed := minute(r.Now)
 	keys := make([]string, 0, 2*len(r.Rates)+len(r.Budgets))
-	args := make([]any, 0, 4+2*len(r.Rates)+4*len(r.Budgets))
+	args := make([]any, 0, 4+2*len(r.Rates)+5*len(r.Budgets))
 	args = append(args, len(r.Rates), len(r.Budgets), elapsed, rateTTL.Milliseconds())
 	for _, rt := range r.Rates {
 		keys = append(keys, rateKey(rt.Key, n), rateKey(rt.Key, n-1))
@@ -84,7 +84,7 @@ func (s *Redis) Admit(ctx context.Context, r *Request) (Decision, error) {
 			hard = 1
 		}
 		keys = append(keys, b.Key)
-		args = append(args, b.Limit, b.Amount, hard, ttlMs(b.TTL))
+		args = append(args, b.Limit, b.Amount, hard, ttlMs(b.TTL), min(max(b.Discount, 0), max(b.Amount, 0)))
 	}
 	want := 1 + 2*len(r.Rates) + len(r.Budgets)
 	if r.Sticky != "" {
@@ -109,10 +109,14 @@ func (s *Redis) Admit(ctx context.Context, r *Request) (Decision, error) {
 	for j := range r.Budgets {
 		c.spend[j] = vals[1+2*len(r.Rates)+j]
 	}
-	d := decide(r, c, int(vals[0]), n, elapsed)
+	var sticky int64
 	if r.Sticky != "" {
-		d.Sticky = vals[len(vals)-1]
+		sticky = vals[len(vals)-1]
 	}
+	// The script used the same reservations.
+	c.amount = amounts(r, sticky)
+	d := decide(r, c, int(vals[0]), n, elapsed)
+	d.Sticky = sticky
 	return d, nil
 }
 

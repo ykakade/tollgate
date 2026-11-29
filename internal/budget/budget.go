@@ -143,16 +143,17 @@ type Owner struct {
 	Budgets []config.Budget
 }
 
-// Budgets returns the budget counters of a request with a reservation of
-// amount micro-USD, and the configured budget of each counter, for each
-// owner in order. A session budget applies only if the request has a
-// session ID.
-func Budgets(owners []Owner, session string, now time.Time, amount int64) ([]limiter.Budget, []Use) {
+// Budgets returns the budget counters of a request with the estimate est,
+// and the configured budget of each counter, for each owner in order. Each
+// counter reserves est.Cost, less the part of est.Discount that the cache
+// ratio of the session takes off (ADR 0038). A session budget applies only
+// if the request has a session ID.
+func Budgets(owners []Owner, session string, now time.Time, est Estimate) ([]limiter.Budget, []Use) {
 	var out []limiter.Budget
 	var used []Use
 	for _, o := range owners {
 		for _, b := range o.Budgets {
-			lb := limiter.Budget{Limit: int64(b.LimitUSD), Amount: amount, Hard: b.Mode == config.ModeHard}
+			lb := limiter.Budget{Limit: int64(b.LimitUSD), Amount: est.Cost, Discount: est.Discount, Hard: b.Mode == config.ModeHard}
 			u := Use{Budget: b, KeyID: o.KeyID}
 			switch b.Window {
 			case config.WindowMonth:
@@ -186,14 +187,61 @@ func Budgets(owners []Owner, session string, now time.Time, amount int64) ([]lim
 type Estimate struct {
 	InputTokens  int64
 	OutputTokens int64
-	// Cost is the reservation in micro-USD. It is 0 if the request has no
-	// price.
+	// Cost is the reservation in micro-USD if no input token is a prompt
+	// cache read. It is 0 if the request has no price.
 	Cost int64
+	// Discount is the part of Cost that the prompt cache can take off:
+	// Cost less the cost if all input tokens are cache reads.
+	Discount int64
 }
 
 // Tokens returns the token count that the request adds to the token rate
 // counter.
 func (e Estimate) Tokens() int64 { return e.InputTokens + e.OutputTokens }
+
+// At returns the reservation of the estimate at the cache ratio ratio, in
+// permille (ADR 0038). The limit store uses the same formula.
+func (e Estimate) At(ratio int64) int64 {
+	return limiter.Budget{Amount: e.Cost, Discount: e.Discount}.Reserve(ratio)
+}
+
+// Split returns the usage of the input estimate at the cache ratio ratio:
+// that part of the input tokens as cache reads, and the rest as input
+// tokens.
+func (e Estimate) Split(ratio int64) provider.Usage {
+	ratio = min(max(ratio, 0), limiter.RatioScale)
+	read := e.InputTokens * ratio / limiter.RatioScale
+	return provider.Usage{InputTokens: e.InputTokens - read, CacheReadTokens: read}
+}
+
+// Cover returns an estimate whose reservation at each cache ratio is at
+// least the reservation of each estimate in list: the largest Cost, and the
+// largest cost with all input tokens as cache reads. The token counts are
+// those of the estimate with the largest Cost. The reservation of a
+// cache ratio r is (1 − r) × Cost + r × cached, and each estimate in list
+// is below it at each r.
+func Cover(list []Estimate) Estimate {
+	var out Estimate
+	var cached int64
+	for i, e := range list {
+		if i == 0 || e.Cost > out.Cost {
+			out.InputTokens, out.OutputTokens, out.Cost = e.InputTokens, e.OutputTokens, e.Cost
+		}
+		cached = max(cached, e.Cost-e.Discount)
+	}
+	out.Discount = max(out.Cost-cached, 0)
+	return out
+}
+
+// CacheRatio returns the part of the prompt of u that was a prompt cache
+// read, in permille. The bool is false if u has no prompt tokens.
+func CacheRatio(u provider.Usage) (int64, bool) {
+	prompt := max(u.InputTokens, 0) + max(u.CacheReadTokens, 0) + max(u.CacheWriteTokens, 0)
+	if prompt <= 0 {
+		return 0, false
+	}
+	return max(u.CacheReadTokens, 0) * limiter.RatioScale / prompt, true
+}
 
 // NewEstimate returns the estimate of a request with the given input
 // token estimate and output limit. The output part is the smaller of
@@ -207,6 +255,8 @@ func NewEstimate(price *pricing.Entry, inputTokens, maxTokens, reserveOutput int
 	e := Estimate{InputTokens: inputTokens, OutputTokens: out}
 	if price != nil {
 		e.Cost = price.Cost(provider.Usage{InputTokens: inputTokens, OutputTokens: out})
+		cached := price.Cost(provider.Usage{CacheReadTokens: inputTokens, OutputTokens: out})
+		e.Discount = max(e.Cost-cached, 0)
 	}
 	return e
 }

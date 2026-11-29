@@ -11,6 +11,8 @@ server:
 # up to 27904 output tokens. Reserve the full max_tokens of Claude Code to
 # keep the spend in the budgets. If you set CLAUDE_CODE_MAX_OUTPUT_TOKENS,
 # use the same value here. See docs/limits.md#worst-case-overspend.
+# The input part of a reservation uses the cache ratio of the session, so
+# with a warm prompt cache the output part is most of each reservation.
 reservation:
   output_tokens: 32000
 

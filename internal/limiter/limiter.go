@@ -54,8 +54,14 @@ type Budget struct {
 	Key string
 	// Limit is the largest spend in micro-USD.
 	Limit int64
-	// Amount is the reservation in micro-USD.
+	// Amount is the reservation in micro-USD if no input token of the
+	// request is a prompt cache read.
 	Amount int64
+	// Discount is the part of Amount that the cache ratio of the sticky
+	// routing entry can remove: Amount less the reservation if all input
+	// tokens were cache reads. Admit reserves Reserve(CacheRatio(sticky)).
+	// It is 0 if the request has no sticky routing entry.
+	Discount int64
 	// Hard is true if the budget stops requests. A soft budget only
 	// records the spend.
 	Hard bool
@@ -69,8 +75,51 @@ type Request struct {
 	Rates   []Rate
 	Budgets []Budget
 	// Sticky, if not empty, is the key of a sticky routing entry. Admit
-	// reads it into Decision.Sticky. It does not change it.
+	// reads it into Decision.Sticky, and uses its cache ratio for the
+	// reservation of each budget. It does not change it.
 	Sticky string
+}
+
+// The value of a sticky routing entry holds two parts. The bits below
+// ratioShift name the target (the server makes them), and the next 10 bits
+// hold the cache ratio in permille: the part of the prompt of the last
+// request of the session that was a prompt cache read. admit.lua decodes
+// the ratio with the same formula.
+const (
+	ratioShift = 40
+	targetMask = 1<<ratioShift - 1
+	// RatioScale is the cache ratio of a prompt that is all cache reads.
+	RatioScale = 1000
+)
+
+// CacheRatio returns the cache ratio, from 0 to RatioScale, of the sticky
+// routing entry value v.
+func CacheRatio(v int64) int64 {
+	if v <= 0 {
+		return 0
+	}
+	return min(v>>ratioShift&0x3ff, RatioScale)
+}
+
+// StickyTarget returns the target part of the sticky routing entry value
+// v.
+func StickyTarget(v int64) int64 {
+	return v & targetMask
+}
+
+// StickyValue returns the sticky routing entry value with the target part
+// target and the cache ratio ratio. The ratio is clamped to 0 to
+// RatioScale.
+func StickyValue(target, ratio int64) int64 {
+	return target&targetMask | min(max(ratio, 0), RatioScale)<<ratioShift
+}
+
+// Reserve returns the reservation of the budget at the cache ratio ratio:
+// Amount less Discount × ratio / RatioScale, rounded up.
+func (b Budget) Reserve(ratio int64) int64 {
+	d := min(max(b.Discount, 0), max(b.Amount, 0))
+	ratio = min(max(ratio, 0), RatioScale)
+	return b.Amount - d*ratio/RatioScale
 }
 
 // RateState is the state of one rate limit after Admit.
@@ -112,6 +161,9 @@ type Decision struct {
 	// Sticky is the value of the sticky routing entry of the request, or
 	// 0 if the request has none or the entry expired.
 	Sticky int64
+	// Reserved holds the reservation of each budget: Budget.Reserve at
+	// the cache ratio of Sticky. It is set also if the request is denied.
+	Reserved []int64
 }
 
 // Adjust is one change of a counter.
@@ -178,6 +230,19 @@ func rateKey(prefix string, minute int64) string {
 type counts struct {
 	cur, prev []int64 // for each rate
 	spend     []int64 // for each budget
+	// amount is the reservation of each budget at the cache ratio.
+	amount []int64
+}
+
+// amounts returns the reservation of each budget of r at the cache ratio
+// of the sticky routing entry value sticky.
+func amounts(r *Request, sticky int64) []int64 {
+	ratio := CacheRatio(sticky)
+	out := make([]int64, len(r.Budgets))
+	for j, b := range r.Budgets {
+		out[j] = b.Reserve(ratio)
+	}
+	return out
 }
 
 // over reports whether a request with cost would take the sliding-window
@@ -195,7 +260,7 @@ func denied(r *Request, c counts, elapsed int64) int {
 		}
 	}
 	for j, b := range r.Budgets {
-		if b.Hard && c.spend[j]+b.Amount > b.Limit {
+		if b.Hard && c.spend[j]+c.amount[j] > b.Limit {
 			return len(r.Rates) + j + 1
 		}
 	}
@@ -212,6 +277,7 @@ func decide(r *Request, c counts, deniedIndex int, minuteN, elapsed int64) Decis
 		Minute:       minuteN,
 		Rates:        make([]RateState, len(r.Rates)),
 		Spend:        make([]int64, len(r.Budgets)),
+		Reserved:     c.amount,
 	}
 	switch {
 	case deniedIndex == 0:
@@ -231,10 +297,10 @@ func decide(r *Request, c counts, deniedIndex int, minuteN, elapsed int64) Decis
 		left := rt.Limit*windowMs - c.prev[i]*(windowMs-elapsed) - cur*windowMs
 		d.Rates[i] = RateState{Limit: rt.Limit, Remaining: max(left/windowMs, 0), Reset: reset}
 	}
-	for j, b := range r.Budgets {
+	for j := range r.Budgets {
 		d.Spend[j] = c.spend[j]
 		if d.Allowed {
-			d.Spend[j] += b.Amount
+			d.Spend[j] += c.amount[j]
 		}
 	}
 	return d

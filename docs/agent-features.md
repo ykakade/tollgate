@@ -35,6 +35,7 @@ budgets:
 
 The spend expires after 24 hours without a request. A hard budget reserves estimated cost before each request.
 An insufficient reservation returns status 402. A soft budget records warnings and permits the request.
+The reservation prices the input with the cache ratio of the last request of the session, so a turn with a warm prompt cache reserves the cost of its cache reads, not of uncached input ([cache-aware reservations](limits.md#cache-aware-reservations)).
 
 When settled spend crosses `sessions.warn_ratio`, Tollgate writes a `session budget warning` log and increments a metric.
 `x-tollgate-session-remaining-usd` shows the room after the request reservation, before the real cost is known.

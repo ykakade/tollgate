@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Budget reservations treated every input token as uncached, so a hard session budget refused parallel agent turns with status 402 while it still had most of its money. Reservations now use the cache ratio of the session: Tollgate keeps the cache read ratio of the last request of a session in its sticky routing entry, and the next request reserves that part of its input estimate at the cache read price. In `tollgate demo`, a warm turn of a 150,000-token context reserves 0.056 USD instead of 0.341 USD. The input estimate also leaves out base64 image data: each image counts as at most 4,800 tokens. A request with a session and a budget now has a sticky routing entry also on a route with one target. `reservation.output_tokens` keeps its default of 4,096, and the Claude Code example keeps 32,000. See [limits](docs/limits.md#cache-aware-reservations) and ADR 0038.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

@@ -122,7 +122,7 @@ func TestNoKeyBudgetKeepsTenantCounters(t *testing.T) {
 	if len(tp.keys) != 0 || tp.alerts != nil || e.srv.alerts != nil {
 		t.Errorf("key policies %v, alerts %v, sender %v; want none", tp.keys, tp.alerts, e.srv.alerts)
 	}
-	got, used := budget.Budgets(tp.owners("personal", "laptop"), "s1", testNow, 7)
+	got, used := budget.Budgets(tp.owners("personal", "laptop"), "s1", testNow, budget.Estimate{Cost: 7})
 	want := []string{budget.MonthKey("personal", testNow), budget.SessionKey("personal", "s1")}
 	if len(got) != 2 || got[0].Key != want[0] || got[1].Key != want[1] || used[0].KeyID != "" || used[1].KeyID != "" {
 		t.Errorf("budget counters = %+v, want %v", got, want)

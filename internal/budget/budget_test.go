@@ -78,10 +78,11 @@ func TestBudgets(t *testing.T) {
 		{Window: config.WindowSession, LimitUSD: 5_000_000, Mode: config.ModeSoft},
 	}
 	tenant := []Owner{{Tenant: "p", Budgets: cb}}
-	got, used := Budgets(tenant, "s1", now, 123)
+	est := Estimate{Cost: 123, Discount: 100}
+	got, used := Budgets(tenant, "s1", now, est)
 	want := []limiter.Budget{
-		{Key: "tg:bud:{p}:month:2026-10", Limit: 50_000_000, Amount: 123, Hard: true, TTL: MonthTTL(now)},
-		{Key: "tg:bud:sess:{p}:s1", Limit: 5_000_000, Amount: 123, TTL: SessionTTL},
+		{Key: "tg:bud:{p}:month:2026-10", Limit: 50_000_000, Amount: 123, Discount: 100, Hard: true, TTL: MonthTTL(now)},
+		{Key: "tg:bud:sess:{p}:s1", Limit: 5_000_000, Amount: 123, Discount: 100, TTL: SessionTTL},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Budgets() differs (-want +got):\n%s", diff)
@@ -90,7 +91,7 @@ func TestBudgets(t *testing.T) {
 	if diff := cmp.Diff(wantUsed, used); diff != "" {
 		t.Errorf("used budgets differ (-want +got):\n%s", diff)
 	}
-	got, used = Budgets(tenant, "", now, 123)
+	got, used = Budgets(tenant, "", now, est)
 	if len(got) != 1 || len(used) != 1 || used[0].Window != config.WindowMonth {
 		t.Errorf("Budgets() without a session = %v, %v; want the month budget only", got, used)
 	}
@@ -103,7 +104,7 @@ func TestKeyBudgets(t *testing.T) {
 	got, used := Budgets([]Owner{
 		{Tenant: "p", Budgets: []config.Budget{month}},
 		{Tenant: "p", KeyID: "laptop", Budgets: []config.Budget{keyMonth, keySession}},
-	}, "s1", now, 9)
+	}, "s1", now, Estimate{Cost: 9})
 	want := []limiter.Budget{
 		{Key: "tg:bud:{p}:month:2026-10", Limit: 50_000_000, Amount: 9, Hard: true, TTL: MonthTTL(now)},
 		{Key: "tg:bud:{p}:key:laptop:month:2026-10", Limit: 10_000_000, Amount: 9, Hard: true, TTL: MonthTTL(now)},
@@ -161,5 +162,80 @@ func TestEstimateAndCharge(t *testing.T) {
 	}
 	if got := Charge(nil, u, false, 5000); got != 0 {
 		t.Errorf("Charge() with no price = %d", got)
+	}
+}
+
+func TestEstimateCacheRatio(t *testing.T) {
+	price := &pricing.Entry{Prices: pricing.Prices{Input: 2_000_000, Output: 10_000_000, CacheRead: 200_000}}
+	// 10,000 input tokens: 20,000 uncached or 2,000 as cache reads; 1,000
+	// output tokens: 10,000.
+	e := NewEstimate(price, 10_000, 1000, 4096)
+	if e.Cost != 30_000 || e.Discount != 18_000 {
+		t.Fatalf("NewEstimate() = %+v, want cost 30000 and discount 18000", e)
+	}
+	for ratio, want := range map[int64]int64{0: 30_000, 500: 21_000, 1000: 12_000, 2000: 12_000, -1: 30_000} {
+		if got := e.At(ratio); got != want {
+			t.Errorf("At(%d) = %d, want %d", ratio, got, want)
+		}
+	}
+	if got := e.Split(900); got != (provider.Usage{InputTokens: 1000, CacheReadTokens: 9000}) {
+		t.Errorf("Split(900) = %+v", got)
+	}
+	// The cost of the split usage is the reservation at the same ratio,
+	// with the output.
+	u := e.Split(900)
+	u.OutputTokens = e.OutputTokens
+	if got := price.Cost(u); got != e.At(900) {
+		t.Errorf("cost of Split(900) = %d, want At(900) = %d", got, e.At(900))
+	}
+	// No price: no cost and no discount.
+	if e := NewEstimate(nil, 10_000, 1000, 4096); e.Cost != 0 || e.Discount != 0 || e.At(1000) != 0 {
+		t.Errorf("NewEstimate() with no price = %+v", e)
+	}
+	// A price with no cache_read price makes cache reads free.
+	free := &pricing.Entry{Prices: pricing.Prices{Input: 2_000_000, Output: 10_000_000}}
+	if e := NewEstimate(free, 10_000, 1000, 4096); e.Discount != 20_000 {
+		t.Errorf("discount with free cache reads = %d, want 20000", e.Discount)
+	}
+}
+
+func TestCover(t *testing.T) {
+	// a is expensive with a cheap cache, b is cheaper without a cache
+	// price, c is cheap.
+	a := Estimate{InputTokens: 100, OutputTokens: 10, Cost: 1000, Discount: 900}
+	b := Estimate{InputTokens: 100, OutputTokens: 10, Cost: 600, Discount: 0}
+	c := Estimate{InputTokens: 100, OutputTokens: 10, Cost: 300, Discount: 200}
+	got := Cover([]Estimate{b, a, c})
+	if got.Cost != 1000 || got.Discount != 400 || got.InputTokens != 100 || got.OutputTokens != 10 {
+		t.Fatalf("Cover() = %+v, want cost 1000 and discount 400", got)
+	}
+	for ratio := int64(0); ratio <= 1000; ratio += 50 {
+		for _, e := range []Estimate{a, b, c} {
+			if got.At(ratio) < e.At(ratio) {
+				t.Errorf("at ratio %d, the cover reserves %d, less than %d of %+v", ratio, got.At(ratio), e.At(ratio), e)
+			}
+		}
+	}
+	if got := Cover([]Estimate{a}); got != a {
+		t.Errorf("Cover() of one estimate = %+v, want %+v", got, a)
+	}
+}
+
+func TestCacheRatioOfUsage(t *testing.T) {
+	for _, tt := range []struct {
+		u    provider.Usage
+		want int64
+		ok   bool
+	}{
+		{provider.Usage{InputTokens: 10, CacheReadTokens: 990, OutputTokens: 50}, 990, true},
+		{provider.Usage{InputTokens: 100, CacheWriteTokens: 900}, 0, true},
+		{provider.Usage{CacheReadTokens: 500, CacheWriteTokens: 500}, 500, true},
+		{provider.Usage{OutputTokens: 5}, 0, false},
+		{provider.Usage{}, 0, false},
+	} {
+		got, ok := CacheRatio(tt.u)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("CacheRatio(%+v) = %d, %v; want %d, %v", tt.u, got, ok, tt.want, tt.ok)
+		}
 	}
 }

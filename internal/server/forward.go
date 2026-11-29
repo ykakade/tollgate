@@ -15,6 +15,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/ykakade/tollgate/internal/budget"
 	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/preflight"
 	"github.com/ykakade/tollgate/internal/pricing"
@@ -56,6 +57,15 @@ type flow struct {
 	cacheKey *respcache.Key
 	// prices holds the price of each target, or nil.
 	prices []*pricing.Entry
+	// cacheRatio is the cache ratio of the session in permille, for the
+	// input estimate of a response without input usage (ADR 0038).
+	cacheRatio int64
+}
+
+// inputEstimate returns the input estimate of a body with n bytes, with
+// the cache ratio of the session as cache reads.
+func (f *flow) inputEstimate(n int) provider.Usage {
+	return budget.Estimate{InputTokens: f.pre.EstimateInputTokens(n)}.Split(f.cacheRatio)
 }
 
 func (f *flow) body(i int) ([]byte, error) {
@@ -164,7 +174,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 		if rm, ok := meter.(runningMeter); ok && streaming && f.cut != nil && i < len(f.prices) {
 			if price := f.prices[i]; price != nil {
 				rm.TrackOutput()
-				meter = &cutoffMeter{runningMeter: rm, price: price, inputTokens: preflight.EstimateInputTokens(len(body)), room: f.cut.room}
+				meter = &cutoffMeter{runningMeter: rm, price: price, input: f.inputEstimate(len(body)), room: f.cut.room}
 			}
 		}
 	}
@@ -250,7 +260,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 			x.usage, x.usageKnown, x.estimated = cm.usage(), true, true
 		}
 		if !x.usageKnown {
-			x.usage = provider.Usage{InputTokens: preflight.EstimateInputTokens(len(body))}
+			x.usage = f.inputEstimate(len(body))
 			x.usageKnown, x.estimated = true, true
 		}
 		if mm, ok := meter.(modelMeter); ok {

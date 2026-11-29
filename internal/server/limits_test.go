@@ -13,8 +13,11 @@ import (
 	"time"
 
 	"github.com/ykakade/tollgate/internal/budget"
+	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
 	"github.com/ykakade/tollgate/internal/preflight"
+	"github.com/ykakade/tollgate/internal/pricing"
+	"github.com/ykakade/tollgate/internal/provider"
 	"github.com/ykakade/tollgate/internal/usage"
 )
 
@@ -487,5 +490,102 @@ func TestIncompleteStreamKeepsReservation(t *testing.T) {
 	}
 	if events := waitEvents(t, ev, 1); events[0].CostMicroUSD != want || events[0].InputTokens != 3 {
 		t.Errorf("event = %+v, want cost %d and the received usage", events[0], want)
+	}
+}
+
+// TestCacheAwareReservation checks that the reservation of a request uses
+// the cache ratio of the previous request of its session (ADR 0038). The
+// second request does not fit the session budget at the full input price,
+// but fits with its cache reads.
+func TestCacheAwareReservation(t *testing.T) {
+	const reply = `{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":10,"cache_read_input_tokens":990,"output_tokens":5}}`
+	body := `{"model":"claude-test","max_tokens":10,"messages":[{"role":"user","content":"` + strings.Repeat("x", 4000) + `"}]}`
+	up := strings.Replace(body, "claude-test", "claude-upstream", 1)
+	price := &pricing.Entry{Prices: pricing.Prices{Input: 1_000_000, Output: 2_000_000, CacheRead: 100_000, CacheWrite: 1_250_000}}
+	est := budget.NewEstimate(price, preflight.EstimateInputTokens(len(up)), 10, 4096)
+	cost := price.Cost(provider.Usage{InputTokens: 10, CacheReadTokens: 990, OutputTokens: 5})
+	cached := est.At(990)
+	if cost+est.Cost <= est.Cost+est.Cost/10 || cost+cached > est.Cost {
+		t.Fatalf("the test numbers do not work: cost %d, reservation %d, cached reservation %d", cost, est.Cost, cached)
+	}
+	// The first request fits, and the second fits only with the cache.
+	limit := est.Cost + est.Cost/10
+	store := limiter.NewMemory()
+	e := newEnv(t, fixed(nil, 200, "application/json", reply), setup{
+		tenant: fmt.Sprintf("    budgets: [{window: session, limit_usd: %s}]", config.USD(limit)),
+		prices: testPrices,
+		now:    fixedNow,
+		store:  store,
+	})
+	send := func(session string) (response, string) {
+		req := e.request(t.Context(), "/v1/messages", body)
+		req.Header.Set("X-Tollgate-Session", session)
+		return e.do(req)
+	}
+	resp, got := send("s1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first request: status %d, body %s", resp.StatusCode, got)
+	}
+	if h := resp.Header.Get("X-Tollgate-Session-Remaining-Usd"); h != config.USD(limit-est.Cost).String() {
+		t.Errorf("first request: remaining %s, want %s (the full reservation)", h, config.USD(limit-est.Cost))
+	}
+	resp, got = send("s1")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("second request: status %d, body %s; want 200 with a cache-aware reservation", resp.StatusCode, got)
+	}
+	if h := resp.Header.Get("X-Tollgate-Session-Remaining-Usd"); h != config.USD(limit-cost-cached).String() {
+		t.Errorf("second request: remaining %s, want %s", h, config.USD(limit-cost-cached))
+	}
+	if spend := store.Value(budget.SessionKey("personal", "s1"), testNow); spend != 2*cost {
+		t.Errorf("spend = %d, want %d", spend, 2*cost)
+	}
+	if v := store.Value(budget.StickyKey("personal", "s1"), testNow); limiter.CacheRatio(v) != 990 {
+		t.Errorf("sticky entry %#x has the cache ratio %d, want 990", v, limiter.CacheRatio(v))
+	}
+	// Another session starts with no ratio, and the full reservation.
+	resp, _ = send("s2")
+	if h := resp.Header.Get("X-Tollgate-Session-Remaining-Usd"); h != config.USD(limit-est.Cost).String() {
+		t.Errorf("new session: remaining %s, want %s", h, config.USD(limit-est.Cost))
+	}
+}
+
+// TestNoUsageUsesCacheRatio checks that a response without usage costs the
+// reservation at the cache ratio of the session, not the full input price.
+func TestNoUsageUsesCacheRatio(t *testing.T) {
+	const reply = `{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":10,"cache_read_input_tokens":990,"output_tokens":5}}`
+	var n atomic.Int64
+	up := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if n.Add(1) == 1 {
+			_, _ = w.Write([]byte(reply))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"m"}`))
+	})
+	body := `{"model":"claude-test","max_tokens":10,"messages":[{"role":"user","content":"` + strings.Repeat("x", 4000) + `"}]}`
+	upBody := strings.Replace(body, "claude-test", "claude-upstream", 1)
+	price := &pricing.Entry{Prices: pricing.Prices{Input: 1_000_000, Output: 2_000_000, CacheRead: 100_000, CacheWrite: 1_250_000}}
+	est := budget.NewEstimate(price, preflight.EstimateInputTokens(len(upBody)), 10, 4096)
+	ev := &capture{}
+	e := newEnv(t, up, setup{
+		tenant: "    budgets: [{window: session, limit_usd: 10}]",
+		prices: testPrices,
+		now:    fixedNow,
+		usage:  ev,
+	})
+	for range 2 {
+		req := e.request(t.Context(), "/v1/messages", body)
+		req.Header.Set("X-Tollgate-Session", "s1")
+		if resp, got := e.do(req); resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d, body %s", resp.StatusCode, got)
+		}
+	}
+	events := waitEvents(t, ev, 2)
+	last := events[1]
+	if !last.UsageEstimated || last.CostMicroUSD != est.At(990) {
+		t.Errorf("event = %+v, want an estimate that costs %d", last, est.At(990))
+	}
+	if want := est.Split(990); last.InputTokens != want.InputTokens || last.CacheReadTokens != want.CacheReadTokens {
+		t.Errorf("event usage: input %d, cache read %d; want %+v", last.InputTokens, last.CacheReadTokens, want)
 	}
 }

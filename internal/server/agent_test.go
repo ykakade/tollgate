@@ -89,6 +89,10 @@ func TestStickyValue(t *testing.T) {
 		if got := stickyIndex(stickyValue(i, l.targets[i]), l); got != i {
 			t.Errorf("stickyIndex(stickyValue(%d)) = %d", i, got)
 		}
+		// The cache ratio of the entry does not change the target.
+		if got := stickyIndex(limiter.StickyValue(stickyValue(i, l.targets[i]), 750), l); got != i {
+			t.Errorf("stickyIndex() of a value with a cache ratio = %d, want %d", got, i)
+		}
 	}
 	moved := &targetList{}
 	moved.add(l.targets[2])

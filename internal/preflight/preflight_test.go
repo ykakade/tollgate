@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -127,6 +128,82 @@ func TestEstimateInputTokens(t *testing.T) {
 		if got := EstimateInputTokens(n); got != want {
 			t.Errorf("EstimateInputTokens(%d) = %d, want %d", n, got, want)
 		}
+	}
+}
+
+func TestEstimateInputTokensImages(t *testing.T) {
+	big := strings.Repeat("iVBORw0K", 50_000) // 400,000 bytes of base64
+	small := strings.Repeat("iVBORw0K", 100)  // 800 bytes
+	for _, tt := range []struct {
+		name string
+		body string
+		// images is the token estimate of the images, and data the
+		// bytes of their JSON strings with the quotes.
+		images int64
+		data   int
+	}{
+		{"text only", `{"model":"m","messages":[{"role":"user","content":"base64 is a word here"}]}`, 0, 0},
+		{
+			"anthropic image",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + big + `"}},{"type":"text","text":"what is this?"}]}]}`,
+			MaxImageTokens, len(big) + 2,
+		},
+		{
+			"anthropic image, data first, with spaces",
+			`{"model":"m","messages":[{"role":"user","content":[{"type": "image", "source": {"data": "` + big + `", "media_type": "image/jpeg", "type": "base64"}}]}]}`,
+			MaxImageTokens, len(big) + 2,
+		},
+		{
+			"two images in a tool result",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + big + `"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + big + `"}}]}]}]}`,
+			2 * MaxImageTokens, 2 * (len(big) + 2),
+		},
+		{
+			"small image counts its bytes",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + small + `"}}]}]}`,
+			EstimateInputTokens(len(small) + 2), len(small) + 2,
+		},
+		{
+			"a PDF stays in the estimate",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"` + big + `"}}]}]}`,
+			0, 0,
+		},
+		{
+			"chat completions data URL",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + big + `","detail":"high"}}]}]}`,
+			MaxImageTokens, len(big) + len("data:image/png;base64,") + 2,
+		},
+		{
+			"responses input_image",
+			`{"model":"m","input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/webp;base64,` + big + `"}]}]}`,
+			MaxImageTokens, len(big) + len("data:image/webp;base64,") + 2,
+		},
+		{
+			"an image URL is text",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.com/a.png?base64"}}]}]}`,
+			0, 0,
+		},
+	} {
+		r, err := Decode([]byte(tt.body))
+		if err != nil {
+			t.Fatalf("%s: Decode() error: %v", tt.name, err)
+		}
+		n := len(tt.body)
+		want := EstimateInputTokens(n-tt.data) + tt.images
+		if got := r.EstimateInputTokens(n); got != want {
+			t.Errorf("%s: EstimateInputTokens() = %d, want %d", tt.name, got, want)
+		}
+		if got := r.EstimateInputTokens(n); got > EstimateInputTokens(n) {
+			t.Errorf("%s: EstimateInputTokens() = %d is more than the byte estimate %d", tt.name, got, EstimateInputTokens(n))
+		}
+	}
+	// A body size below the image bytes does not go below the images.
+	r, err := Decode([]byte(`{"model":"m","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + big + `"}}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.EstimateInputTokens(10); got != MaxImageTokens {
+		t.Errorf("EstimateInputTokens(10) = %d, want %d", got, MaxImageTokens)
 	}
 }
 

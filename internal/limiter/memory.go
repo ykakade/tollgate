@@ -74,19 +74,22 @@ func (m *Memory) Admit(_ context.Context, r *Request) (Decision, error) {
 	for j, b := range r.Budgets {
 		c.spend[j] = m.get(b.Key, now)
 	}
+	var sticky int64
+	if r.Sticky != "" {
+		sticky = m.get(r.Sticky, now)
+	}
+	c.amount = amounts(r, sticky)
 	idx := denied(r, c, elapsed)
 	if idx == 0 {
 		for _, rt := range r.Rates {
 			m.add(rateKey(rt.Key, n), rt.Cost, rateTTL, now)
 		}
-		for _, b := range r.Budgets {
-			m.add(b.Key, b.Amount, b.TTL, now)
+		for j, b := range r.Budgets {
+			m.add(b.Key, c.amount[j], b.TTL, now)
 		}
 	}
 	d := decide(r, c, idx, n, elapsed)
-	if r.Sticky != "" {
-		d.Sticky = m.get(r.Sticky, now)
-	}
+	d.Sticky = sticky
 	return d, nil
 }
 

@@ -379,6 +379,7 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 	defer x.flush()
 	f.cut = s.roomOf(x, adm)
 	f.prices = adm.prices
+	f.cacheRatio = adm.cacheRatio()
 	f.first = -1
 	if adm.sticky != "" {
 		x.prevTarget = stickyIndex(adm.decision.Sticky, f.list)

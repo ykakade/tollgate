@@ -212,6 +212,48 @@ func storeSuite(t *testing.T, newStore func(t *testing.T) Store) {
 		}
 	})
 
+	t.Run("cache ratio of the sticky entry", func(t *testing.T) {
+		s := newStore(t)
+		k := prefix()
+		sticky, b := k+":sticky", k+":b"
+		req := func(sec float64) *Request {
+			return &Request{Now: at(sec), Sticky: sticky, Budgets: []Budget{
+				{Key: b, Limit: 1000, Amount: 400, Discount: 300, Hard: true, TTL: time.Hour},
+			}}
+		}
+		// No entry: the full amount.
+		d := mustAdmit(t, s, req(1))
+		if !d.Allowed || d.Reserved[0] != 400 || d.Spend[0] != 400 {
+			t.Fatalf("decision without an entry = %+v, want a reservation of 400", d)
+		}
+		// A ratio of 900 permille takes 270 of the discount of 300.
+		mustSettle(t, s, &Settlement{Now: at(1), Sticky: &Entry{Key: sticky, Value: StickyValue(5, 900), TTL: time.Minute}})
+		d = mustAdmit(t, s, req(2))
+		if !d.Allowed || d.Reserved[0] != 130 || d.Spend[0] != 400+130 || StickyTarget(d.Sticky) != 5 || CacheRatio(d.Sticky) != 900 {
+			t.Fatalf("decision at ratio 900 = %+v, want a reservation of 130", d)
+		}
+		// The hard budget uses the reservation at the ratio: 530 + 130
+		// + 130 + 130 = 920 fit, and the next does not.
+		allowed := 0
+		for range 4 {
+			if mustAdmit(t, s, req(3)).Allowed {
+				allowed++
+			}
+		}
+		if allowed != 3 {
+			t.Errorf("allowed %d requests at ratio 900, want 3", allowed)
+		}
+		d = mustAdmit(t, s, req(4))
+		if d.Allowed || d.DeniedBudget != 0 || d.Reserved[0] != 130 || d.Spend[0] != 920 {
+			t.Errorf("denied decision = %+v, want spend 920 and reservation 130", d)
+		}
+		// Without a sticky key, the ratio is 0.
+		d = mustAdmit(t, s, &Request{Now: at(5), Budgets: []Budget{{Key: k + ":c", Limit: 1000, Amount: 400, Discount: 300, Hard: true, TTL: time.Hour}}})
+		if d.Reserved[0] != 400 {
+			t.Errorf("reservation without a sticky key = %d, want 400", d.Reserved[0])
+		}
+	})
+
 	t.Run("ping", func(t *testing.T) {
 		if err := newStore(t).Ping(t.Context()); err != nil {
 			t.Error(err)
@@ -242,6 +284,52 @@ func storeSuite(t *testing.T, newStore func(t *testing.T) Store) {
 			t.Errorf("Claim() of a new key = %v, %v; want true", ok, err)
 		}
 	})
+}
+
+func TestStickyValue(t *testing.T) {
+	for _, tt := range []struct {
+		target, ratio, wantRatio int64
+	}{
+		{0x12345678_05, 0, 0},
+		{0x12345678_05, 999, 999},
+		{0x12345678_05, 1000, 1000},
+		{0x12345678_05, 1500, 1000},
+		{0x12345678_05, -3, 0},
+		{1<<40 | 7, 10, 10}, // bits above the target part are dropped
+	} {
+		v := StickyValue(tt.target, tt.ratio)
+		if got := CacheRatio(v); got != tt.wantRatio {
+			t.Errorf("CacheRatio(StickyValue(%#x, %d)) = %d, want %d", tt.target, tt.ratio, got, tt.wantRatio)
+		}
+		if got := StickyTarget(v); got != tt.target&(1<<40-1) {
+			t.Errorf("StickyTarget(StickyValue(%#x, %d)) = %#x", tt.target, tt.ratio, got)
+		}
+	}
+	// An entry of an older Tollgate has no ratio.
+	if got := CacheRatio(0x12345678_05); got != 0 {
+		t.Errorf("CacheRatio() of an old entry = %d", got)
+	}
+	if got := CacheRatio(-1); got != 0 {
+		t.Errorf("CacheRatio(-1) = %d", got)
+	}
+}
+
+func TestBudgetReserve(t *testing.T) {
+	for _, tt := range []struct {
+		amount, discount, ratio, want int64
+	}{
+		{400, 300, 0, 400},
+		{400, 300, 1000, 100},
+		{400, 300, 333, 301}, // 300 × 333 / 1000 = 99.9, rounded down
+		{400, 900, 1000, 0},  // the discount is at most the amount
+		{400, -5, 1000, 400},
+		{400, 300, 2000, 100},
+	} {
+		b := Budget{Amount: tt.amount, Discount: tt.discount}
+		if got := b.Reserve(tt.ratio); got != tt.want {
+			t.Errorf("Budget{%d, %d}.Reserve(%d) = %d, want %d", tt.amount, tt.discount, tt.ratio, got, tt.want)
+		}
+	}
 }
 
 func mustAdmit(t *testing.T, s Store, r *Request) Decision {

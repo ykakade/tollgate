@@ -54,7 +54,9 @@ func stickyValue(i int, t *target) int64 {
 
 // stickyIndex returns the target index of a sticky routing entry, or -1 if
 // the value does not name a target of the list.
+// The value can also hold the cache ratio of the session (ADR 0038).
 func stickyIndex(v int64, l *targetList) int {
+	v = limiter.StickyTarget(v)
 	i := int(v&0xff) - 1
 	if v <= 0 || i < 0 || i >= len(l.targets) || stickyValue(i, l.targets[i]) != v {
 		return -1
@@ -105,11 +107,11 @@ type runningMeter interface {
 type cutoffMeter struct {
 	runningMeter
 	price *pricing.Entry
-	// inputTokens is the input estimate, for a stream that did not report
-	// its input usage yet.
-	inputTokens int64
-	room        int64
-	hit         bool
+	// input is the input estimate, for a stream that did not report its
+	// input usage yet.
+	input provider.Usage
+	room  int64
+	hit   bool
 }
 
 func (m *cutoffMeter) Write(p []byte) (int, error) {
@@ -129,7 +131,7 @@ func (m *cutoffMeter) Write(p []byte) (int, error) {
 func (m *cutoffMeter) usage() provider.Usage {
 	u, inputKnown := m.Running()
 	if !inputKnown {
-		u.InputTokens = m.inputTokens
+		u.InputTokens, u.CacheReadTokens = m.input.InputTokens, m.input.CacheReadTokens
 	}
 	return u
 }
@@ -156,7 +158,7 @@ func (s *Server) roomOf(x *exchange, a *admission) *cutoff {
 		if !b.Hard {
 			continue
 		}
-		room := b.Limit - (a.decision.Spend[j] - b.Amount)
+		room := b.Limit - (a.decision.Spend[j] - a.reserved(j))
 		if c == nil || room < c.room {
 			w := a.used[j]
 			var msg string
@@ -214,7 +216,7 @@ func (s *Server) warnSession(ctx context.Context, x *exchange, a *admission) {
 			continue
 		}
 		limit := int64(b.LimitUSD)
-		before := a.decision.Spend[j] - a.budgets[j].Amount
+		before := a.decision.Spend[j] - a.reserved(j)
 		after := before + x.cost
 		threshold := int64(s.warnRatio * float64(limit))
 		if before < threshold && after >= threshold {
@@ -352,9 +354,11 @@ func redactFormat(ep endpoint) string {
 }
 
 // stickyRequest sets the sticky routing entry of the request in r, if the
-// request has a session and the route has more than one target.
-func stickyRequest(r *limiter.Request, tenant, session string, list *targetList, metered bool) string {
-	if session == "" || !metered || len(list.targets) < 2 {
+// request has a session and the route has more than one target (ADR 0028),
+// or the request has a budget, which uses the cache ratio of the entry
+// (ADR 0038).
+func stickyRequest(r *limiter.Request, tenant, session string, list *targetList, metered, budgets bool) string {
+	if session == "" || !metered || (len(list.targets) < 2 && !budgets) {
 		return ""
 	}
 	r.Sticky = budget.StickyKey(tenant, session)
