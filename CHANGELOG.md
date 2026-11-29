@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 ### Added
 
 - Budgets for each key. Each entry in the `keys` list of a tenant can have its own `budgets`, with the same windows, modes, reservation and settle step as the tenant budgets, in the same store. A request must fit in the budgets of the key and of the tenant. The 402 message names the budget that refused the request, and `denied_by` is `key_budget_month` or `key_budget_session` for a key budget. A configuration without key budgets works as before. See [key budgets](docs/limits.md#key-budgets) and ADR 0037.
@@ -13,37 +15,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The `tollgate_budget_spend_micro_usd` and `tollgate_budget_limit_micro_usd` gauges for each month budget of a tenant or a key, and the `tollgate_alert_webhooks_total` counter.
 - The `Claim` call of the limit store, with `SET NX` in Redis, and the `claim` operation of `tollgate_store_errors_total`.
 - Key budgets in the `budgets` list of each key in `/admin/v1/keys`.
+- An opt-in model downgrade for each tenant. When the spend of a budget reaches `downgrade.at_ratio` of its limit, or a hard budget has no money for the requested model, Tollgate sends the request to the cheaper route model in `downgrade.models` instead of status 402. The response has the `x-tollgate-downgraded-to` header. The access log, the usage event and the span have `downgraded_to`, Tollgate writes a `budget downgrade` warning, and `tollgate_budget_downgrades_total` counts the requests. See [ADR 0035](docs/adr/0035-budget-downgrade.md).
 - Runaway agent detection. If the same failed tool use, with the same input and result, is in 5 of the last 10 tool turns of the conversation, Tollgate refuses the request with status 422 and the error type `runaway_detected`. The refused request reserves no money. A changed request, for example a new message from a person, can continue. The `runaway` configuration fields set the mode (`hard`, `soft` or `off`) and the limits. See [agent features](docs/agent-features.md#runaway-agent-detection) and ADR 0034.
 - The `runaway` kind of `tollgate_limit_rejections_total`, the `runaway` value of `denied_by` in the access log, and the `FuzzScan` fuzz target.
-- The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
-- The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
-- An opt-in model downgrade for each tenant. When the spend of a budget reaches `downgrade.at_ratio` of its limit, or a hard budget has no money for the requested model, Tollgate sends the request to the cheaper route model in `downgrade.models` instead of status 402. The response has the `x-tollgate-downgraded-to` header. The access log, the usage event and the span have `downgraded_to`, Tollgate writes a `budget downgrade` warning, and `tollgate_budget_downgrades_total` counts the requests. See [ADR 0035](docs/adr/0035-budget-downgrade.md).
 - Support for the OpenAI Responses API at `POST /v1/responses`, with and without streaming, so that Codex CLI can use Tollgate. An `openai` route serves both `/v1/chat/completions` and `/v1/responses`. Responses requests have usage meters, budget reservations with `max_output_tokens`, stream budget cutoffs, `response.failed` error events, usage events, metrics, traces, redaction, and session IDs from `prompt_cache_key`. See ADR 0036.
 - OpenAI prices for `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini` and `gpt-5.3-codex` in `pricing.yaml`.
 - The Codex CLI example in `examples/codex-cli`, with a Tollgate configuration and a Codex CLI `config.toml`.
 - Responses API replies in the fake provider, golden streams for the Responses API, and OpenAI SDK tests for the Responses API through Tollgate.
-- A reproducible proxy benchmark that compares Tollgate with the LiteLLM proxy on a local mock upstream, with no API spend. It measures the added latency, the throughput, the CPU time and the memory. Run it with `make bench-litellm`. The method, the machine and the results are in `BENCHMARKS.md`.
-- A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. Run it with `make bench`, or set `BENCH_TARGET` to measure another gateway. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
-- The `loadgen` flags `-mix`, `-rate` and `-header`, and the `loadgen chart` command.
-- A comparison of Tollgate with the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, with a source for each claim and the measured speed numbers, in `docs/comparison.md` and the README.
+- The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
+- The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
 - Release archives for macOS on amd64 and arm64, with the same checksums, signature and build provenance as the Linux archives.
 - Release archives for Windows on amd64 and arm64, as zip files, with the same checksums, signature and build provenance. The quick start tells you how to install and verify them in PowerShell, and how to verify the provenance of a Homebrew install.
 - A Homebrew cask, made by GoReleaser for the tap `ykakade/homebrew-tap`: `brew install ykakade/tap/tollgate`. GoReleaser pushes the cask only when the release workflow has the `HOMEBREW_TAP_GITHUB_TOKEN` secret. The release guide `docs/releasing.md` lists the setup.
 - A Docker image `ghcr.io/ykakade/tollgate` for Linux on amd64 and arm64, built by the release workflow from the new multi-stage `Dockerfile`. It is distroless, runs as the user 65532, and has a `HEALTHCHECK` on `/healthz`. Each image has a keyless cosign signature, an SBOM and a GitHub build provenance attestation.
 - The `tollgate healthcheck` command. It sends a request to `/healthz` of a running gateway, for images that have no shell and no `curl`.
 - The `make image` and `make image-check` targets, and a CI job that builds the image and checks its health check.
+- A reproducible proxy benchmark that compares Tollgate with the LiteLLM proxy on a local mock upstream, with no API spend. It measures the added latency, the throughput, the CPU time and the memory. Run it with `make bench-litellm`. The method, the machine and the results are in `BENCHMARKS.md`.
+- A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. Run it with `make bench`, or set `BENCH_TARGET` to measure another gateway. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
+- The `loadgen` flags `-mix`, `-rate` and `-header`, and the `loadgen chart` command.
+- A comparison of Tollgate with the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, with a source for each claim and the measured speed numbers, in `docs/comparison.md` and the README.
 
 ### Changed
 
-- The 402 message of a tenant session budget names the tenant: `The session budget of the tenant "team" is ...`.
-- The README said that each key has its own models, rate limits and budget. Models and rate limits belong to the tenant. The README now says what each key has.
 - Runaway agent detection is on by default in the `hard` mode. To keep the previous behavior, set `runaway.mode: off`.
+- The 402 message of a tenant session budget names the tenant: `The session budget of the tenant "team" is ...`.
 - A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
 - A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.
 
 ### Fixed
 
 - The Claude Code example did not set `reservation.output_tokens`. Each request reserved only 4,096 output tokens, but Claude Code sends `max_tokens: 32000`. One large response could then go over a hard budget. The example now reserves 32,000 output tokens, and the starter configuration describes the setting.
+- The README said that each key has its own models, rate limits and budget. Models and rate limits belong to the tenant. The README now says what each key has.
 
 ## [0.1.1] - 2026-11-23
 
@@ -122,6 +124,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The build, test, and lint targets in the `Makefile`, and the CI workflow.
 - The contribution guide, the security policy, the code of conduct, and the issue and pull request templates.
 
-[Unreleased]: https://github.com/ykakade/tollgate/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ykakade/tollgate/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ykakade/tollgate/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ykakade/tollgate/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ykakade/tollgate/releases/tag/v0.1.0
