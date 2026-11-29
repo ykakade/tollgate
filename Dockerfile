@@ -19,16 +19,19 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags="-s -w -X github.com/ykakade/tollgate/internal/buildinfo.linkVersion=${VERSION} -X github.com/ykakade/tollgate/internal/buildinfo.linkCommit=${COMMIT}" \
       -o /out/tollgate ./cmd/tollgate \
- && mkdir -p /out/state/data
+ && mkdir -p /out/state/data /out/etc \
+ && ln -s /var/lib/tollgate/data /out/etc/data
 
 # Distroless: no shell and no package manager. The nonroot tag runs as
 # UID 65532.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99
 COPY --from=build /out/tollgate /usr/local/bin/tollgate
-# The folder data in the working folder belongs to the user of the image,
-# so the default usage file ./data/usage.jsonl works. Mount a volume at
-# /var/lib/tollgate/data to keep it.
+# The folder /var/lib/tollgate/data belongs to the user of the image. Mount
+# a volume there to keep the usage file. Tollgate resolves a relative usage
+# path, such as ./data/usage.jsonl of "tollgate init", from the folder of
+# the configuration file, so /etc/tollgate/data is a link to that folder.
 COPY --from=build --chown=65532:65532 /out/state/ /var/lib/tollgate/
+COPY --from=build /out/etc/ /etc/tollgate/
 WORKDIR /var/lib/tollgate
 USER 65532:65532
 # 8080 is the gateway. The admin port, 9090, listens on 127.0.0.1 by
