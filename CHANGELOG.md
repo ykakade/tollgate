@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added

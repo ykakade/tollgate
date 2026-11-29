@@ -2,16 +2,16 @@
   <img src="docs/assets/readme-banner.webp" width="100%" alt="Tollgate, the AI gateway for coding agents: hard budgets per session, failover before the first byte, and a price on every request.">
 </a>
 
-<h3 align="center">Put your coding agents on a budget.</h3>
+<h3 align="center">A self-hosted LLM gateway that puts coding agents on a budget.</h3>
 
 <p align="center">
-  Tollgate is a self-hosted gateway for Claude Code and any agent that uses the Anthropic or OpenAI API.<br>
-  It refuses requests that would go over a budget, fails over when a provider goes down, and prices every request.<br>
-  <strong>Two environment variables. No code changes. One Go binary.</strong>
+  Tollgate sits between your agents and the Anthropic and OpenAI APIs. It refuses requests that would go over a budget,<br>
+  fails over when a provider goes down, and puts a price on every request. One static Go binary, no database.
 </p>
 
 <p align="center">
   <a href="https://github.com/ykakade/tollgate/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ykakade/tollgate/ci.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="https://pkg.go.dev/github.com/ykakade/tollgate"><img src="https://pkg.go.dev/badge/github.com/ykakade/tollgate.svg" alt="Go Reference"></a>
   <a href="https://github.com/ykakade/tollgate/releases/latest"><img src="https://img.shields.io/github/v/release/ykakade/tollgate?color=2a78d6" alt="Latest release"></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/ykakade/tollgate?color=2a78d6" alt="Go version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2a78d6" alt="Apache-2.0 license"></a>
@@ -20,62 +20,75 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="#production-configuration"><strong>Production config</strong></a> ·
   <a href="#how-it-works"><strong>How it works</strong></a> ·
-  <a href="#see-it-work"><strong>See it work</strong></a> ·
-  <a href="#features"><strong>Features</strong></a> ·
-  <a href="https://ykakade.github.io/tollgate/"><strong>Documentation</strong></a> ·
-  <a href="#faq"><strong>FAQ</strong></a>
+  <a href="#deployment"><strong>Deployment</strong></a> ·
+  <a href="#security"><strong>Security</strong></a> ·
+  <a href="https://ykakade.github.io/tollgate/"><strong>Documentation</strong></a>
 </p>
 
 ## Why Tollgate
 
 Coding agents do not spend money like chat apps. One task can send hundreds of large requests and run for an hour while nobody watches the meter. One bad minute at the provider can stop the task.
 
-| Without Tollgate | With Tollgate |
-| --- | --- |
-| An agent stuck in a loop spends the month's budget overnight. | Each session and each month has a hard budget. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone. |
-| The provider returns `529 Overloaded`, and an hour-long task stops. | Tollgate fails over to the next target, such as a second account or Claude on Vertex AI, **before the first byte** reaches the agent. The agent gets a normal response. |
-| The invoice goes up, and nobody knows which task spent the money. | Tollgate prices every request and tags it with its tenant, key, and session. The dashboard and `tollgate report` show where the money went. |
-| Ten agents share one provider key, with no limits. | Each person or agent gets its own Tollgate key, with its own models, rate limits, and budget. The provider key stays on the gateway. |
+- **Hard budgets.** Each tenant gets a month budget and a budget for each agent session. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone.
+- **Failover before the first byte.** When a provider returns `529 Overloaded` or times out, Tollgate tries the next target, such as a second account or Claude on Vertex AI. The agent gets a normal response.
+- **A price on every request.** Each request is priced and tagged with its tenant, key, and session. The dashboard and `tollgate report` show where the money went.
+- **One key for each person or agent.** Each Tollgate key has its own models, rate limits, and budget. The provider keys stay on the gateway.
+
+Clients keep their native API. They change only the base URL and the key.
+
+**When Tollgate is not a good fit:** if you need dozens of providers, translation between API formats, or a hosted service, use a general-purpose gateway. Tollgate does less, on purpose.
+
+> [!NOTE]
+> Tollgate is pre-1.0 software. The configuration format can change between minor versions. Read the [CHANGELOG](CHANGELOG.md) before you upgrade, and the [budget tolerances](docs/limits.md#worst-case-overspend) before you depend on a budget.
 
 ## Quick start
 
 ### Try it with no API key
 
-Prerequisites: the Go version in [`go.mod`](go.mod). No API key, Node.js, or Docker.
+Prerequisites: Go 1.27 or later. No API key, Node.js, or Docker.
 
 ```sh
 go install github.com/ykakade/tollgate/cmd/tollgate@latest
 tollgate demo
 ```
 
-Open `http://127.0.0.1:9090`. Tollgate runs with in-process fake providers, 7 days of synthetic history, and live agent-like sessions. One fake provider always fails, so you can watch failover and circuit breakers at work. The demo prints a `curl` command with a demo key, so you can send your own request. Stop the demo with `Ctrl-C`.
+Open the dashboard at `http://127.0.0.1:9090`. The demo runs fake providers in the same process, with 7 days of synthetic history and live agent-like sessions. The first target of the `claude-haiku-5-5` route always returns 529, so you can see failover and circuit breakers at work. Stop the demo with `Ctrl-C`.
+
+The demo prints a `curl` command with a demo key. Send it with `"model":"claude-haiku-5-5"` to see a failover in the response headers:
+
+```http
+HTTP/1.1 200 OK
+X-Tollgate-Attempts: 2
+X-Tollgate-Model: claude-haiku-5-5
+X-Tollgate-Provider: fake-backup
+X-Tollgate-Session-Remaining-Usd: 1.999965
+```
+
+If `tollgate` is not found, add `$(go env GOPATH)/bin` to your `PATH`. If port 8080 or 9090 is in use, run `tollgate demo -listen 127.0.0.1:18080 -admin-listen 127.0.0.1:19090`.
 
 ### Put Claude Code behind Tollgate
 
-1. Install Tollgate:
+Prerequisites: Tollgate from the step above, Claude Code, and an Anthropic API key.
 
-   ```sh
-   go install github.com/ykakade/tollgate/cmd/tollgate@latest
-   ```
-
-2. Download the Claude Code example configuration, and make a key:
+1. Download the Claude Code example configuration, and make a key:
 
    ```sh
    curl -fsSLO https://raw.githubusercontent.com/ykakade/tollgate/main/examples/claude-code/tollgate.yaml
    tollgate keys create -id laptop
    ```
 
-   In `tollgate.yaml`, remove `[]` after `keys:` and add the two lines that the command shows. Keep the key that starts with `tg_`.
+   In `tollgate.yaml`, remove `[]` after `keys:` and add the two lines that the command shows. Keep the key that starts with `tg_`. Tollgate shows it one time only.
 
-3. Start the gateway with your Anthropic API key:
+2. Start the gateway with your Anthropic API key:
 
    ```sh
    export ANTHROPIC_API_KEY='YOUR_ANTHROPIC_API_KEY'
    tollgate serve -config tollgate.yaml
    ```
 
-4. In a second terminal, start Claude Code with the Tollgate address, the Tollgate key, and a session name:
+3. In a second terminal, start Claude Code with the Tollgate address, the Tollgate key, and a session name:
 
    ```sh
    export ANTHROPIC_BASE_URL=http://127.0.0.1:8080
@@ -84,200 +97,215 @@ Open `http://127.0.0.1:9090`. Tollgate runs with in-process fake providers, 7 da
    claude
    ```
 
-**Result:** Claude Code works as usual. The task `my-task` has a $5 session budget, the month has a $50 budget, and each request writes its cost to `data/usage.jsonl`. Open `http://127.0.0.1:9090` to see the spend.
+**Result:** Claude Code works as usual. The task `my-task` has a $5 session budget, the month has a $50 budget, and each request writes its cost to `data/usage.jsonl`. Open `http://127.0.0.1:9090` to see the spend, or run `tollgate report -file data/usage.jsonl`.
 
-<details>
-<summary><strong>Other ways to install</strong></summary>
+See the [quick start guide](docs/quickstart.md) for a first request with `curl` and the [Claude Code example](examples/claude-code/README.md) for fallbacks.
 
-- **Release binaries:** Linux archives for amd64 and arm64 are on the [releases page](https://github.com/ykakade/tollgate/releases/latest). Each release has checksums, a keyless cosign signature, and GitHub build provenance. The [installation guide](docs/quickstart.md#install-a-release-binary) shows how to verify them.
-- **From source:** clone the repository and run `make build`. The binaries are in `bin/`.
-- **Full demo stack:** with Docker Compose, `make demo` starts Tollgate with fake providers, a load generator, Prometheus, Grafana, and Jaeger. See [observability](docs/observability.md#demo-stack).
+## Install
 
-</details>
+| Method | Command or link | Notes |
+| --- | --- | --- |
+| Release binary | [Releases page](https://github.com/ykakade/tollgate/releases/latest) | Linux on amd64 and arm64. Each release has checksums, a keyless cosign signature, and GitHub build provenance. See [verify a release](docs/quickstart.md#install-a-release-binary). |
+| Go | `go install github.com/ykakade/tollgate/cmd/tollgate@latest` | Use this on macOS or Windows, which have no release binary. Needs Go 1.27 or later. |
+| From source | `git clone https://github.com/ykakade/tollgate.git && cd tollgate && make build` | The binaries are in `bin/`. The dashboard assets are committed, so the build needs no Node.js. |
 
-> [!NOTE]
-> Tollgate is alpha software (v0.1.1). The configuration format can change before v1.0. Read the [budget tolerances](docs/limits.md#worst-case-overspend) before you depend on a budget.
+There is no official container image yet. The [`deploy/compose/Dockerfile`](deploy/compose/Dockerfile) builds a distroless image for the demo stack, which you can use as a start for your own image.
 
-## How it works
+Run `tollgate version` to show the version, the commit, and the Go version of the binary.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-flow-dark.webp">
-  <img alt="Agents such as Claude Code and the Anthropic and OpenAI SDKs send requests to Tollgate. Tollgate authenticates the key, runs a preflight, checks limits and budgets, checks the response cache, forwards the request with fallbacks, and settles the cost. It sends requests to Anthropic, Vertex AI, OpenAI, or Ollama, and writes to the dashboard, a JSONL usage file, Prometheus, and OpenTelemetry." src="docs/assets/readme-flow-light.webp" width="100%">
-</picture>
+## Production configuration
 
-Clients keep their native API and change only the base URL and the key. For each request, Tollgate:
+This configuration runs several Tollgate copies that share their limits through Redis, fails over to a second Anthropic account, protects the admin port with a token, and sends traces to an OpenTelemetry Collector.
 
-1. **Authenticates** the Tollgate key and finds its tenant, models, and limits.
-2. **Estimates** the input tokens and reads `max_tokens` from the request.
-3. **Reserves** the rate limit and the estimated cost. If the tenant is over a limit, the request stops here with 429 or 402.
-4. **Checks** the opt-in response cache. A hit costs no provider tokens.
-5. **Forwards** the request to the first healthy target. If that target fails before the first response byte, Tollgate tries the next one.
-6. **Settles** the real cost from the reported usage, and writes one usage event.
+```yaml
+version: 1
 
-Streams pass through byte for byte, unless redaction or a budget cutoff changes them. One process keeps its state in memory. Several copies share limits and budgets through Redis.
+server:
+  listen: ":8080"
+  admin_listen: "0.0.0.0:9090"          # dashboard, admin API, /metrics
+  admin_token: env:TOLLGATE_ADMIN_TOKEN # required when the admin port is not on loopback
+  drain_timeout: 10m
 
-## See it work
+store:
+  kind: redis                           # all copies share rate limits and budgets
+  redis_url: env:REDIS_URL
 
-<a href="https://ykakade.github.io/tollgate/#see-it-work"><img src="docs/assets/tollgate.webp" width="100%" alt="Tollgate feature tour: request controls, provider failover, circuit breakers, budgets, agent sessions, traces, and the embedded dashboard."></a>
+usage:
+  path: /var/lib/tollgate/usage.jsonl
 
-<p align="center"><sub>The 81-second tour. <a href="https://ykakade.github.io/tollgate/#see-it-work">Watch it in 1080p</a>, or read <a href="docs/video/README.md">how it is made</a>.</sub></p>
+telemetry:
+  otlp_endpoint: http://otel-collector:4318
 
-### Real output
+providers:
+  anthropic:
+    kind: anthropic
+    api_key: env:ANTHROPIC_API_KEY
+  anthropic-backup:                     # a second account for failover
+    kind: anthropic
+    api_key: file:/run/secrets/anthropic-backup-key
 
-This is real output from a local run with two [fake providers](cmd/fakeprovider). The primary always returns 529, and the session budget is $0.01.
+routes:
+  - model: claude-sonnet-5-5
+    api: anthropic
+    targets:                            # tried in order, before the first byte
+      - provider: anthropic
+      - provider: anthropic-backup
 
-The primary fails, so Tollgate sends the request to the backup. The response headers tell you what happened:
-
-```http
-HTTP/1.1 200 OK
-X-Tollgate-Attempts: 2
-X-Tollgate-Cache: bypass
-X-Tollgate-Model: claude-sonnet-5-5
-X-Tollgate-Overhead-Ms: 0.068
-X-Tollgate-Provider: backup
-X-Tollgate-Session-Remaining-Usd: 0.007944
+tenants:
+  - id: platform-team
+    keys:                               # from "tollgate keys create -id ci-agent"
+      - id: ci-agent
+        hash: sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+    models: [claude-sonnet-5-5]
+    limits:
+      requests_per_minute: 600
+      tokens_per_minute: 4000000
+    budgets:
+      - window: month
+        limit_usd: 500
+      - window: session
+        limit_usd: 10
 ```
 
-69 requests later, the session budget is spent. Tollgate refuses request 70 with `402 Payment Required`, in the error format of the caller's API, and the provider never sees it:
+Check the file, then start the gateway:
 
-```json
-{
-  "type": "error",
-  "error": {
-    "type": "budget_exceeded",
-    "message": "The session \"fix-flaky-test\" does not have sufficient budget for this request. The session budget is 0.01 USD, and the spend is 0.008004 USD. Start a new session, or increase the limit_usd of the session budget."
-  }
-}
+```sh
+tollgate config validate -config tollgate.yaml
+tollgate serve -config tollgate.yaml
 ```
 
-The usage file has the whole story:
-
-```console
-$ tollgate report -file data/usage.jsonl -group-by session
-                  SESSION  REQUESTS  FALLBACKS  SWITCHES  INPUT  CACHE READ  CACHE WRITE  OUTPUT  COST USD  CACHE LOSS USD
-  personal/fix-flaky-test        70          1         0   1932           0            0     414  0.008004            0.00
-```
-
-### The dashboard
-
-The dashboard is built into the binary. Select a tenant and a time range, then open a session to see its budget and its requests.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-overview-dark.png">
-  <img alt="Tollgate overview: spend, cache use, request totals, hourly charts, and route costs" src="docs/assets/dashboard-overview-light.png">
-</picture>
-
-<details>
-<summary><strong>Show agent sessions and provider health</strong></summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-session-dark.png">
-  <img alt="Session detail with remaining budget, spend projection, and request timeline" src="docs/assets/dashboard-session-light.png">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-providers-dark.png">
-  <img alt="Provider circuit breaker states and time to first token" src="docs/assets/dashboard-providers-light.png">
-</picture>
-
-</details>
-
-The screenshots use synthetic data from `make dashboard-demo`. See the [admin API and dashboard guide](docs/admin-api.md).
+`config validate` shows all errors at once, each with its line number. Unknown fields are errors, and secrets in plain text are refused. Run `tollgate init` for a commented starter file, and see [configuration](docs/configuration.md) for every field.
 
 ## Features
 
 | Capability | What you get |
 | --- | --- |
-| **Budgets that hold** | Month and session budgets for each tenant. A hard budget reserves the estimated cost first, refuses with HTTP 402, and cuts off a stream at the limit. A soft budget only warns. |
-| **Failover before the first byte** | Up to 10 ordered targets for each route, bounded retries, a retry budget, circuit breakers, and separate connect, first-token, idle, and total timeouts. |
-| **Agent sessions** | Session IDs from a header or from a hash of the prompt prefix. Sticky routing keeps a session on the target with the warm prompt cache. Projections show the requests and minutes left. |
-| **Traffic controls** | Requests and tokens per minute for each tenant, with `ratelimit-*` and `retry-after` headers. Several copies share the counters through Redis. |
-| **Privacy** | Opt-in redaction of emails, card numbers, IP addresses, US SSNs, and your own patterns, with placeholders restored in the response. Logs and usage events hold no prompt text. |
-| **Exact response cache** | Opt-in for each route, and scoped by tenant. A hit costs no provider tokens. |
-| **Native APIs** | Anthropic `/v1/messages` and OpenAI `/v1/chat/completions`, with and without streaming. Targets: Anthropic, OpenAI, Claude on Vertex AI, and Ollama. |
-| **Visibility** | An embedded dashboard, a JSONL usage file, `tollgate report`, Prometheus metrics, and OpenTelemetry traces with one span for each upstream attempt. |
+| **Budgets** | Month and session budgets for each tenant. A hard budget reserves the estimated cost first, refuses with HTTP 402, and stops a stream near the limit. A soft budget only warns. |
+| **Failover** | Up to 10 ordered targets for each route, bounded retries, a retry budget, circuit breakers, and separate connect, first-token, idle, and total timeouts. |
+| **Agent sessions** | Session IDs from the `x-tollgate-session` header, or from a hash of the prompt prefix. Sticky routing keeps a session on the target with the warm prompt cache. |
+| **Rate limits** | Requests and tokens per minute for each tenant, with `ratelimit-*` and `retry-after` headers. |
+| **Redaction** | Opt-in masking of emails, card numbers, IPv4 addresses, US SSNs, and your own patterns, with placeholders restored in the response. |
+| **Response cache** | Opt-in exact cache for each route, scoped by tenant. A hit costs no provider tokens. |
+| **Visibility** | An embedded dashboard, a JSONL usage file, `tollgate report`, Prometheus metrics, and OpenTelemetry traces. |
 
 The [agent features](docs/agent-features.md) and [reliability](docs/reliability.md) guides give the exact behavior.
 
-## Built like infrastructure
+## How it works
 
-**255 tests** · **90.5% statement coverage** · **4 fuzz targets** · **33 architecture decision records** · **signed releases**
+```mermaid
+flowchart LR
+  clients["Claude Code,<br/>Anthropic and OpenAI SDKs"]
 
-- **Byte-exact streams.** Golden tests compare recorded provider streams byte for byte. A client disconnect cancels the upstream request, and a graceful shutdown drains open streams.
-- **Real clients.** Integration tests run the official Anthropic and OpenAI SDKs against the gateway.
-- **Shared state under load.** Cluster tests run three gateway copies on one real Redis. They check the rate limit tolerance and the worst-case budget overspend.
-- **Fuzzing.** Fuzz targets cover the SSE parser, request preflight, configuration loading, and redaction.
-- **Decisions on record.** [33 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, cache, and dashboard, with the alternatives that were rejected.
-- **Supply chain.** CI runs the race detector, static analysis, `govulncheck`, a link check, and a demo-stack check. Releases have checksums, a keyless cosign signature, and build provenance.
+  subgraph gateway["tollgate serve"]
+    direction LR
+    auth["Authenticate<br/>tg_ key"] --> pre["Preflight<br/>estimate, redact"]
+    pre --> limits["Reserve<br/>limits and budgets"]
+    limits --> cache["Response cache<br/>(opt-in)"]
+    cache --> router["Route<br/>retries, breakers"]
+    router --> settle["Settle<br/>real cost"]
+  end
 
-<details>
-<summary><strong>Measured: sticky routing cost 25% less in a simulated 6-minute outage</strong></summary>
+  clients -- "data port :8080" --> auth
+  limits <--> store[("Memory or Redis")]
+  router --> providers["Anthropic, Vertex AI,<br/>OpenAI, Ollama"]
+  settle --> sinks["usage.jsonl,<br/>metrics, traces"]
 
-<br>
+  admin["Admin port :9090<br/>dashboard, admin API, /metrics"] -.-> gateway
+```
 
-<img src="docs/assets/sticky-replay.svg" width="720" alt="Bar chart: one 40-request agent session costs 0.260 USD with or without sticky routing when there is no outage, 0.294 versus 0.309 USD in a 100-second outage, and 0.294 versus 0.390 USD in a 6-minute outage.">
+For each request, Tollgate:
 
-A synthetic agent session sends 40 growing requests through two fake providers with a simulated 5-minute prompt cache. Without an outage, sticky routing changes nothing. During a long outage, it stops the session from moving back to the recovered primary with a cold cache. Run `make replay` to reproduce the numbers, and read the [replay results](docs/agent-features.md#replay-results) for the method and its limits.
+1. **Authenticates** the Tollgate key and finds its tenant, models, and limits.
+2. **Estimates** the input tokens and reads `max_tokens`. With redaction on, it masks personal data in the body.
+3. **Reserves** the rate limit and the estimated cost. A tenant over a limit gets 429 or 402, and the provider never sees the request.
+4. **Checks** the opt-in response cache.
+5. **Forwards** the request to the first healthy target. If that target fails before the first response byte, Tollgate tries the next one.
+6. **Settles** the real cost from the reported usage, and writes one usage event.
 
-</details>
+Streams pass through byte for byte, unless redaction or a budget cutoff changes them. After the first byte, Tollgate never retries. The [architecture decision records](docs/adr/README.md) explain each design choice and the alternatives that were rejected.
 
-## FAQ
+## Supported APIs and providers
 
-<details>
-<summary><strong>How is Tollgate different from LiteLLM or Portkey?</strong></summary>
+Clients send their native format. Tollgate does not translate between the Anthropic and OpenAI formats.
 
-<br>
+| Client API | Endpoints | Provider kinds |
+| --- | --- | --- |
+| Anthropic Messages | `POST /v1/messages` (streaming and not streaming), `POST /v1/messages/count_tokens` | `anthropic`, `vertex` (Claude on Vertex AI) |
+| OpenAI Chat Completions | `POST /v1/chat/completions` (streaming and not streaming) | `openai`, `ollama` |
 
-Those are general-purpose LLM gateways with many more providers and features. Tollgate does less, on purpose. It is built for coding agents: budgets for each agent session, sticky routing that keeps the prompt cache warm, streams that pass through byte for byte, and one static binary with no database. If you need dozens of providers or a hosted service, one of those is a better fit.
+| Provider kind | Authentication | Notes |
+| --- | --- | --- |
+| `anthropic` | `api_key` from `env:` or `file:` | The default price table has the Claude models of `tollgate init`. |
+| `vertex` | Google Application Default Credentials | Needs `project` and `region`. Add your own price entries for budgets. |
+| `openai` | `api_key` from `env:` or `file:` | Add your own price entries for budgets. |
+| `ollama` | None | Defaults to `http://localhost:11434`. Costs 0 without a price entry. |
 
-</details>
+Clients send the Tollgate key in `x-api-key` or as a bearer token. The test suite runs the official Anthropic and OpenAI Go SDKs against the gateway, and Claude Code passed the [M1 validation](docs/m1-validation.md). The OpenAI Responses API is not supported. See [pricing](docs/configuration.md#pricing) and [cloud and local targets](docs/reliability.md#cloud-and-local-targets).
 
-<details>
-<summary><strong>How much latency does Tollgate add?</strong></summary>
+## Observability
 
-<br>
+| Signal | Where | Guide |
+| --- | --- | --- |
+| Access logs | One JSON line on standard error for each request, with tokens, cost, timings, and the target. No prompt text. | [Logs](docs/operations.md#logs) |
+| Usage events | One JSON line for each request in `usage.path`. `tollgate report` groups them by tenant, key, session, route, provider, hour, or day. | [Usage file](docs/operations.md#usage-file) |
+| Metrics | `GET /metrics` on the admin port, with the prefix `tollgate_`. A Grafana dashboard is in [`deploy/grafana`](deploy/grafana/tollgate.json). | [Metrics](docs/observability.md#metrics) |
+| Traces | OTLP/HTTP to `telemetry.otlp_endpoint`, with GenAI attributes and one span for each upstream attempt. | [Traces](docs/observability.md#traces) |
+| Response headers | `x-request-id`, `x-tollgate-provider`, `x-tollgate-attempts`, `x-tollgate-overhead-ms`, and the remaining session budget. | [Response header](docs/observability.md#response-header) |
+| Dashboard | Built into the binary at `/` on the admin port: spend, sessions, provider health, and keys. | [Admin API](docs/admin-api.md) |
 
-Measure it on your own traffic. Each response has an `x-tollgate-overhead-ms` header, and each log line has `overhead_us`: the time that Tollgate spends before it sends the first upstream request. In the local runs for this README, it was between 0.02 and 0.13 ms. That is an example, not a benchmark. See [observability](docs/observability.md).
+One request ID ties together the log line, the trace, and the usage event of a request. To see Tollgate with Prometheus, Grafana, and Jaeger, run `make demo` with Docker Compose ([demo stack](docs/observability.md#demo-stack)).
 
-</details>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboard-overview-dark.png">
+  <img alt="Tollgate dashboard overview with spend, cache use, request totals, hourly charts, and route costs, from synthetic demo data" src="docs/assets/dashboard-overview-light.png">
+</picture>
 
-<details>
-<summary><strong>Does Tollgate store my prompts?</strong></summary>
+<p align="center"><sub>The dashboard with synthetic data from <code>tollgate demo</code>. Watch the <a href="https://ykakade.github.io/tollgate/#see-it-work">81-second feature tour</a>.</sub></p>
 
-<br>
+## Security
 
-No. Logs and usage events hold IDs, token counts, timings, and costs, not prompt text. A derived session ID is a SHA-256 hash. The opt-in response cache keeps responses in memory only. Opt-in redaction can mask personal data before a request leaves the gateway.
+- **Client keys.** A Tollgate key is `tg_` and 32 random bytes. The configuration file holds only its SHA-256 hash, and `tollgate keys create` shows the key one time only. Tollgate removes the client key from the request before it calls the provider.
+- **Provider keys.** Provider keys, the admin token, and the Redis URL come only from `env:NAME` or `file:/path` references. Tollgate refuses a secret in plain text in the configuration file.
+- **Admin port.** The dashboard, admin API, metrics, and profiles are on a separate listener (`server.admin_listen`, default `127.0.0.1:9090`). Clients with a Tollgate key cannot reach it from the data port. Off loopback, Tollgate does not start without `server.admin_token`. The admin port does not terminate TLS, so put it behind a trusted reverse proxy or keep it on a private network. The Go profiles are off unless you set `server.pprof: true`.
+- **No TLS on the data port.** Terminate TLS at a load balancer or a reverse proxy in front of Tollgate.
+- **Prompts.** Logs, usage events, and spans hold IDs, token counts, timings, and costs, never prompt or response text. A derived session ID is a SHA-256 hash. The opt-in response cache keeps responses in process memory only.
+- **Redaction is pattern-based.** It does not find all personal data. Read its [limits](docs/agent-features.md#personal-data-redaction) before you depend on it.
 
-</details>
+To report a vulnerability, use [private vulnerability reporting](https://github.com/ykakade/tollgate/security/advisories/new). See [SECURITY.md](SECURITY.md).
 
-<details>
-<summary><strong>Which clients and providers work?</strong></summary>
+## Deployment
 
-<br>
+| Topic | What to do |
+| --- | --- |
+| **One copy** | Use `store.kind: memory`. At start, Tollgate reads the usage file to rebuild the spend of the month and of recent sessions. |
+| **Several copies** | Use `store.kind: redis` and the same configuration file on each copy. One Lua script checks and reserves all limits of a request in one Redis round trip. Keep the clocks in sync with NTP. |
+| **Redis outage** | Tenants with a hard budget get 503 with `retry-after: 5`. Other tenants continue on local rate limits. See [when the limit store fails](docs/limits.md#when-the-limit-store-fails). |
+| **Health checks** | `GET /healthz` for liveness. `GET /readyz` for readiness: it returns 503 during a drain. Its body has `"store":"ok"` or `"store":"unavailable"`, and it stays 200 when Redis is down, so alert on that field. |
+| **Shutdown** | On `SIGTERM`, `/readyz` returns 503 and open streams continue for up to `server.drain_timeout`. Give the orchestrator a termination grace period that is longer than `drain_timeout`. |
+| **State in each process** | Circuit breakers, 429 cooldowns, the retry budget, the response cache, and the dashboard history are local to each copy. Redis shares only limits and spend. |
 
-Any client that sends the Anthropic Messages API or the OpenAI Chat Completions API and lets you set the base URL. Claude Code and the official Anthropic and OpenAI SDKs are tested. The OpenAI Responses API is not supported.
+Known limits of this version:
 
-Anthropic routes send to Anthropic or Claude on Vertex AI. OpenAI routes send to OpenAI or Ollama. Tollgate does not translate between the two formats. See [configuration](docs/configuration.md).
+- Redis must be one server. Redis Cluster and Sentinel are not supported.
+- Tollgate does not rotate the usage file, and it reads the full file at each start. Do not remove the events of the current month while you use the memory store.
+- Configuration changes and new keys need a restart. The admin API is read-only.
+- A hard budget can go over its limit by a bounded amount. To make the bound smaller, set `reservation.output_tokens` to the `max_tokens` of your clients. See [worst-case overspend](docs/limits.md#worst-case-overspend).
 
-</details>
+See [operations](docs/operations.md) for the full procedures.
 
-<details>
-<summary><strong>Can I run more than one copy?</strong></summary>
+## Stability and versioning
 
-<br>
+- Tollgate follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before v1.0, a minor version can change the configuration format and other behavior. The [CHANGELOG](CHANGELOG.md) lists the changes of each release.
+- The configuration file has a format version (`version: 1`). Tollgate refuses unknown fields, so a field that changes name fails at start, not silently.
+- Only the latest minor version gets security fixes. See [SECURITY.md](SECURITY.md).
+- Releases are built only in CI with GoReleaser. The checksum file has a keyless cosign signature, and each archive has a GitHub build provenance attestation.
 
-Yes. Set `store.kind: redis`, and all copies share their rate limits and budgets. One Lua script checks and reserves all the limits of a request in one Redis round trip. If Redis fails, tenants with a hard budget get status 503, and other tenants continue on local rate limits. See [limits and budgets](docs/limits.md#when-the-limit-store-fails).
+How the project is tested:
 
-</details>
-
-<details>
-<summary><strong>How exact are the budgets?</strong></summary>
-
-<br>
-
-Tollgate reserves the estimated cost before it sends a request, then settles at the real cost. A budget can still go over its limit by a bounded amount, because a response can be longer than its reservation. The [limits guide](docs/limits.md#worst-case-overspend) gives the formula, and a cluster test checks it. To make the bound smaller, set `reservation.output_tokens` to the `max_tokens` of your clients.
-
-</details>
+- **Byte-exact streams.** Golden tests compare recorded provider streams byte for byte.
+- **Real clients.** Integration tests run the official Anthropic and OpenAI Go SDKs against the gateway.
+- **Shared state.** Cluster tests run three gateway copies on one real Redis, and check the rate limit tolerance and the worst-case budget overspend.
+- **CI.** The race detector, 4 fuzz targets, golangci-lint, `govulncheck`, a link check, and a check of the Docker Compose demo stack.
 
 ## Documentation
 
@@ -285,26 +313,24 @@ The [documentation site](https://ykakade.github.io/tollgate/) has search and dar
 
 | Guide | Covers |
 | --- | --- |
-| [Quick start](docs/quickstart.md) | Installation, a first request, Claude Code, and the demos |
-| [Configuration](docs/configuration.md) | Providers, routes, tenants, keys, and every YAML field |
-| [Limits and budgets](docs/limits.md) | Reservations, Redis behavior, and overspend bounds |
-| [Reliability](docs/reliability.md) | Fallback rules, retries, circuit breakers, and timeouts |
-| [Agent features](docs/agent-features.md) | Sessions, sticky routing, caching, redaction, and reports |
-| [Admin API](docs/admin-api.md) | Dashboard access, endpoints, authentication, and data limits |
-| [Observability](docs/observability.md) | Prometheus, OpenTelemetry, Grafana, and the Docker demo |
-| [Operations](docs/operations.md) | Health checks, logs, shutdown, and deployment |
+| [Quick start](docs/quickstart.md) | Installation, release verification, a first request, and Claude Code |
+| [Configuration](docs/configuration.md) | Providers, routes, tenants, keys, pricing, and every YAML field |
+| [Limits and budgets](docs/limits.md) | Rate limits, reservations, Redis behavior, and overspend bounds |
+| [Reliability](docs/reliability.md) | Retry rules, retry budget, circuit breakers, timeouts, Vertex AI, and Ollama |
+| [Agent features](docs/agent-features.md) | Sessions, sticky routing, reports, response cache, and redaction |
+| [Admin API](docs/admin-api.md) | The dashboard, endpoints, authentication, and data limits |
+| [Observability](docs/observability.md) | Metrics, traces, the admin port, and the demo stack |
+| [Operations](docs/operations.md) | Start, health checks, more than one copy, shutdown, and logs |
+| [Decision records](docs/adr/README.md) | 33 architecture decisions and their alternatives |
 
 ## Contributing
 
-Tollgate is a young project, and early feedback shapes it.
+Bug reports, feature requests, and pull requests are welcome.
 
 - Found a bug, or want a feature? [Open an issue](https://github.com/ykakade/tollgate/issues).
 - Want to send a change? Read [CONTRIBUTING.md](CONTRIBUTING.md). `make check` runs the same checks as CI.
-- Found a security issue? Use [private vulnerability reporting](https://github.com/ykakade/tollgate/security/advisories/new). See [SECURITY.md](SECURITY.md).
+- Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
-<p align="center">
-  <strong>If Tollgate saves you from one surprise bill, <a href="https://github.com/ykakade/tollgate">give it a star</a>.</strong><br>
-  <sub>Stars help other people find the project.</sub>
-</p>
+## License
 
-<p align="center"><sub>Licensed under <a href="LICENSE">Apache-2.0</a>.</sub></p>
+Tollgate is licensed under the [Apache License 2.0](LICENSE).
