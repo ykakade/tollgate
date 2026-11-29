@@ -42,7 +42,7 @@ Clients keep their native API. They change only the base URL and the key.
 
 **When Tollgate is not a good fit:** if you need dozens of providers, translation between API formats, or a hosted service, use a general-purpose gateway. Tollgate does less, on purpose.
 
-**Performance:** a [reproducible benchmark](BENCHMARKS.md) compares the added latency, throughput, CPU time, and memory of Tollgate and the LiteLLM proxy on a mock upstream, with no API spend.
+**Performance:** in a [reproducible benchmark](docs/benchmark.md), Tollgate added 0.5 ms to 0.7 ms to the median time to first token, and at most 3.3 ms at p99, at up to 1,000 requests each second. That is on one machine over loopback, with a fake provider that takes 300 ms to the first token. A [second benchmark](BENCHMARKS.md) compares the throughput, CPU time, and memory of Tollgate and the LiteLLM proxy. Each response also has an `x-tollgate-overhead-ms` header, so you can measure the overhead on your own traffic.
 
 > [!NOTE]
 > Tollgate is pre-1.0 software. The configuration format can change between minor versions. Read the [CHANGELOG](CHANGELOG.md) before you upgrade, and the [budget tolerances](docs/limits.md#worst-case-overspend) before you depend on a budget.

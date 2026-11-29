@@ -101,6 +101,7 @@ export default defineConfig({
           {text: 'Admin API and dashboard', link: '/admin-api'},
           {text: 'Observability', link: '/observability'},
           {text: 'Operations', link: '/operations'},
+          {text: 'Benchmark', link: '/benchmark'},
         ],
       },
       {
