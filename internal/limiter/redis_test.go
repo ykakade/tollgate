@@ -3,6 +3,7 @@ package limiter
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 // redisURL returns the URL of the test Redis server from
@@ -57,5 +58,8 @@ func TestRedisDown(t *testing.T) {
 	}
 	if err := s.Ping(t.Context()); err == nil {
 		t.Error("Ping() with no Redis returned no error")
+	}
+	if _, err := s.Claim(t.Context(), "k", time.Hour, at(1)); err == nil {
+		t.Error("Claim() with no Redis returned no error")
 	}
 }

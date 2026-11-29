@@ -76,6 +76,10 @@ type Metrics struct {
 	budgetWarnings  prometheus.Counter
 	budgetCutoffs   *prometheus.CounterVec
 	downgrades      *prometheus.CounterVec
+	budgetAlerts    *prometheus.CounterVec
+	alertWebhooks   *prometheus.CounterVec
+	budgetSpend     *prometheus.GaugeVec
+	budgetLimit     *prometheus.GaugeVec
 
 	breakers *breakerCollector
 	dropped  *droppedCollector
@@ -163,6 +167,22 @@ func NewMetrics() *Metrics {
 			Namespace: Namespace, Name: "budget_downgrades_total",
 			Help: "Requests that Tollgate sent to a cheaper route because a budget was near its limit, by requested route, new route and budget window.",
 		}, []string{"route", "to", "window"}),
+		budgetAlerts: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: Namespace, Name: "budget_alerts_total",
+			Help: "Spend alerts that this copy fired, by tenant, key (empty for a tenant budget), budget window and threshold.",
+		}, []string{"tenant", "key", "window", "threshold"}),
+		alertWebhooks: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: Namespace, Name: "alert_webhooks_total",
+			Help: "Spend alerts for a webhook, by result: sent, failed or dropped.",
+		}, []string{"result"}),
+		budgetSpend: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Name: "budget_spend_micro_usd",
+			Help: "Spend of each month budget in micro-USD, with the open reservations, at the last request that this copy saw. The key label is empty for a tenant budget.",
+		}, []string{"tenant", "key", "window"}),
+		budgetLimit: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: Namespace, Name: "budget_limit_micro_usd",
+			Help: "Limit of each month budget in micro-USD. The key label is empty for a tenant budget.",
+		}, []string{"tenant", "key", "window"}),
 		breakers: newBreakerCollector(),
 		dropped:  newDroppedCollector(),
 	}
@@ -173,7 +193,7 @@ func NewMetrics() *Metrics {
 		m.requests, m.duration, m.ttft, m.itl, m.overhead, m.tokens, m.cost,
 		m.fallbacks, m.retries, m.retryExhausted, m.limitRejections,
 		m.activeStreams, m.storeErrors, m.cacheLoss, m.switches, m.budgetWarnings, m.budgetCutoffs,
-		m.downgrades,
+		m.downgrades, m.budgetAlerts, m.alertWebhooks, m.budgetSpend, m.budgetLimit,
 		m.breakers, m.dropped,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -268,6 +288,28 @@ func (m *Metrics) BudgetCutoff(window string) { m.budgetCutoffs.WithLabelValues(
 // route to, because a budget of the window was near its limit.
 func (m *Metrics) BudgetDowngrade(route, to, window string) {
 	m.downgrades.WithLabelValues(route, to, window).Inc()
+}
+
+// BudgetAlert records a spend alert of a budget of the tenant, or of the
+// key if key is not empty, in the window, at the threshold.
+func (m *Metrics) BudgetAlert(tenant, key, window string, threshold float64) {
+	m.budgetAlerts.WithLabelValues(tenant, key, window, strconv.FormatFloat(threshold, 'f', -1, 64)).Inc()
+}
+
+// AlertWebhook records the result of a spend alert for a webhook: sent,
+// failed or dropped.
+func (m *Metrics) AlertWebhook(result string) { m.alertWebhooks.WithLabelValues(result).Inc() }
+
+// BudgetLimit sets the limit of a budget of the tenant, or of the key if
+// key is not empty, in micro-USD.
+func (m *Metrics) BudgetLimit(tenant, key, window string, limit int64) {
+	m.budgetLimit.WithLabelValues(tenant, key, window).Set(float64(limit))
+}
+
+// BudgetSpend sets the spend of a budget of the tenant, or of the key if
+// key is not empty, in micro-USD.
+func (m *Metrics) BudgetSpend(tenant, key, window string, spend int64) {
+	m.budgetSpend.WithLabelValues(tenant, key, window).Set(float64(spend))
 }
 
 // Retry records an extra attempt after a failed attempt to provider. If

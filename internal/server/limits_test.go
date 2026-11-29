@@ -269,7 +269,7 @@ func TestSessionBudget(t *testing.T) {
 		}
 	}
 	resp, body := send("s1")
-	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(body, `The session \"s1\" does not have sufficient budget for this request. The session budget is 0.0003 USD, and the spend is 0.0004 USD.`) {
+	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(body, `The session \"s1\" does not have sufficient budget for this request. The session budget of the tenant \"personal\" is 0.0003 USD, and the spend is 0.0004 USD.`) {
 		t.Errorf("third request of s1: status %d, body %s", resp.StatusCode, body)
 	}
 	if got := store.Value(budget.SessionKey("personal", "s2"), testNow); got != 200 {
@@ -308,6 +308,9 @@ func (brokenStore) Settle(context.Context, *limiter.Settlement) error {
 	return errors.New("connection refused")
 }
 func (brokenStore) Ping(context.Context) error { return errors.New("connection refused") }
+func (brokenStore) Claim(context.Context, string, time.Duration, time.Time) (bool, error) {
+	return false, errors.New("connection refused")
+}
 
 func TestStoreDown(t *testing.T) {
 	t.Run("hard budget fails closed", func(t *testing.T) {
@@ -401,6 +404,37 @@ func TestRestoreSpend(t *testing.T) {
 	}
 	if resp, _ := e.post("/v1/messages", anthropicBody); resp.StatusCode != http.StatusPaymentRequired {
 		t.Errorf("status %d, want 402 after the restored spend", resp.StatusCode)
+	}
+}
+
+func TestRestoreKeySpend(t *testing.T) {
+	store := limiter.NewMemory()
+	e := newEnv(t, fixed(nil, 200, "application/json", anthropicReply), setup{
+		key:    ", budgets: [{window: month, limit_usd: 0.001}, {window: session, limit_usd: 1}]",
+		prices: testPrices,
+		now:    fixedNow,
+		store:  store,
+	})
+	sp := usage.Spend{
+		Month:       map[string]int64{"personal": 990},
+		KeyMonth:    map[string]int64{"personal/laptop": 990, "personal/nobudget": 5},
+		KeySessions: []usage.SessionSpend{{TenantID: "personal", KeyID: "laptop", SessionID: "s", Cost: 77, Last: testNow.Add(-time.Hour)}},
+	}
+	if err := e.srv.RestoreSpend(t.Context(), sp); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Value(budget.KeyMonthKey("personal", "laptop", testNow), testNow); got != 990 {
+		t.Errorf("restored key month spend = %d, want 990", got)
+	}
+	if got := store.Value(budget.KeyMonthKey("personal", "nobudget", testNow), testNow); got != 0 {
+		t.Errorf("a key without a budget has the restored spend %d", got)
+	}
+	if got := store.Value(budget.KeySessionKey("personal", "laptop", "s"), testNow); got != 77 {
+		t.Errorf("restored key session spend = %d, want 77", got)
+	}
+	resp, body := e.post("/v1/messages", anthropicBody)
+	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(body, `The key \"laptop\"`) {
+		t.Errorf("status %d, body %s; want 402 of the key budget after the restored spend", resp.StatusCode, body)
 	}
 }
 

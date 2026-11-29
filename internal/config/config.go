@@ -142,6 +142,11 @@ const (
 	maxTargets             = 10
 	maxMinRequests         = 1_000_000
 	maxRunawayTurns        = 1000
+	// maxAlertRatios is the largest number of alerts.at_ratios, and
+	// maxAlertRatio the largest ratio. A ratio over 1 is for soft
+	// budgets, which can go over their limit.
+	maxAlertRatios = 10
+	maxAlertRatio  = 10
 )
 
 // maxBodyBytesLimit is the largest value of server.max_body_bytes.
@@ -384,7 +389,34 @@ type Tenant struct {
 	// Downgrade sends requests to a cheaper model when a budget of the
 	// tenant is near its limit (ADR 0035).
 	Downgrade Downgrade `yaml:"downgrade"`
+	// Alerts are the spend alerts of the budgets of the tenant (ADR 0037).
+	Alerts Alerts `yaml:"alerts"`
 }
+
+// Alerts holds the spend alerts of the budgets of a tenant or of a key
+// (ADR 0037). An alert fires one time for each ratio in each budget
+// window.
+type Alerts struct {
+	// AtRatios are the parts of a budget limit at which an alert fires,
+	// for example 0.5, 0.8 and 1.
+	AtRatios []float64 `yaml:"at_ratios"`
+	// Webhook, if it has a URL, receives each alert.
+	Webhook Webhook `yaml:"webhook"`
+}
+
+// On reports whether the alerts have a ratio.
+func (a Alerts) On() bool { return len(a.AtRatios) > 0 }
+
+// Webhook is an HTTP endpoint that receives spend alerts.
+type Webhook struct {
+	// URL is the http or https URL of the endpoint.
+	URL string `yaml:"url"`
+	// Secret is the key of the HMAC-SHA256 signature of each alert.
+	Secret Secret `yaml:"secret"`
+}
+
+// On reports whether the webhook has a URL.
+func (w Webhook) On() bool { return w.URL != "" }
 
 // Downgrade holds the model downgrade settings of a tenant (ADR 0035).
 // With a downgrade, a request for a model in Models goes to the cheaper
@@ -430,9 +462,10 @@ type Budget struct {
 	Mode string `yaml:"mode"`
 }
 
-// HasHardBudget reports whether the tenant has a hard budget.
+// HasHardBudget reports whether the tenant or one of its keys has a hard
+// budget.
 func (t *Tenant) HasHardBudget() bool {
-	for _, b := range t.Budgets {
+	for _, b := range t.allBudgets() {
 		if b.Mode == ModeHard {
 			return true
 		}
@@ -440,11 +473,28 @@ func (t *Tenant) HasHardBudget() bool {
 	return false
 }
 
+// HasBudget reports whether the tenant or one of its keys has a budget.
+func (t *Tenant) HasBudget() bool { return len(t.allBudgets()) > 0 }
+
+// allBudgets returns the budgets of the tenant and of its keys.
+func (t *Tenant) allBudgets() []Budget {
+	out := append([]Budget(nil), t.Budgets...)
+	for _, k := range t.Keys {
+		out = append(out, k.Budgets...)
+	}
+	return out
+}
+
 // Key is one virtual key of a tenant. Hash is "sha256:" and the hex SHA-256
 // of the key.
 type Key struct {
 	ID   string `yaml:"id"`
 	Hash string `yaml:"hash"`
+	// Budgets are the budgets of the key. A request with the key must fit
+	// in these budgets and in the budgets of the tenant.
+	Budgets []Budget `yaml:"budgets"`
+	// Alerts are the spend alerts of the budgets of the key (ADR 0037).
+	Alerts Alerts `yaml:"alerts"`
 }
 
 // Env gives Load access to environment variables and files, for secret
@@ -580,10 +630,9 @@ func (c *Config) applyDefaults(v *validator) {
 		if !v.isSet("tenants", i, "downgrade", "at_ratio") {
 			c.Tenants[i].Downgrade.AtRatio = DefaultDowngradeRatio
 		}
-		for j := range c.Tenants[i].Budgets {
-			if c.Tenants[i].Budgets[j].Mode == "" {
-				c.Tenants[i].Budgets[j].Mode = ModeHard
-			}
+		setModes(c.Tenants[i].Budgets)
+		for j := range c.Tenants[i].Keys {
+			setModes(c.Tenants[i].Keys[j].Budgets)
 		}
 	}
 	for name, p := range c.Providers {
@@ -607,6 +656,15 @@ func (c *Config) applyDefaults(v *validator) {
 		setDefault(&t.Total, DefaultTotalTimeout)
 		if r.ResponseCache.Enabled {
 			setDefault(&r.ResponseCache.TTL, DefaultResponseCacheTTL)
+		}
+	}
+}
+
+// setModes sets the default mode, ModeHard, of each budget without a mode.
+func setModes(budgets []Budget) {
+	for j := range budgets {
+		if budgets[j].Mode == "" {
+			budgets[j].Mode = ModeHard
 		}
 	}
 }

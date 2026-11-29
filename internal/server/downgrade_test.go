@@ -231,7 +231,7 @@ func TestNoDowngrade(t *testing.T) {
 }
 
 func TestNearLimit(t *testing.T) {
-	used := []config.Budget{{Window: config.WindowMonth, LimitUSD: 1000}, {Window: config.WindowSession, LimitUSD: 100}}
+	used := []budget.Use{{Budget: config.Budget{Window: config.WindowMonth, LimitUSD: 1000}}, {Budget: config.Budget{Window: config.WindowSession, LimitUSD: 100}}}
 	for _, tt := range []struct {
 		spend []int64
 		local bool

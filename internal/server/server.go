@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/oauth2"
 
+	"github.com/ykakade/tollgate/internal/alert"
 	"github.com/ykakade/tollgate/internal/auth"
 	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
@@ -73,6 +74,10 @@ type Options struct {
 	// Tracer makes the spans of the requests. If nil, the server makes no
 	// spans.
 	Tracer trace.Tracer
+	// Alerts sends the spend alerts to their webhooks. If nil and the
+	// configuration has an alert webhook, the server makes a sender with
+	// the defaults. Serve closes it.
+	Alerts *alert.Sender
 }
 
 // Emitter receives usage events. It must not block. A *usage.Queue is an
@@ -112,6 +117,11 @@ type Server struct {
 	// nil if the detection is off (ADR 0034).
 	runaway    *runaway.Guard
 	runawayCfg config.Runaway
+	// alerts sends spend alerts to webhooks, or is nil (ADR 0037).
+	alerts *alert.Sender
+	// alertSeen holds the spend alerts that this copy claimed, so that it
+	// asks the store at most one time for each alert.
+	alertSeen *limiter.Memory
 }
 
 type routeKey struct {
@@ -201,6 +211,8 @@ func New(opts Options) (*Server, error) {
 		warnRatio:     cfg.Sessions.WarnRatio,
 		cache:         respcache.New(int64(cfg.ResponseCache.MaxBytes), int64(cfg.ResponseCache.MaxEntryBytes)),
 		runawayCfg:    cfg.Runaway,
+		alerts:        opts.Alerts,
+		alertSeen:     limiter.NewMemory(),
 	}
 	if cfg.Runaway.On() {
 		s.runaway = runaway.NewGuard(runawayEntries, runawayTTL)
@@ -277,7 +289,12 @@ func New(opts Options) (*Server, error) {
 		for _, m := range t.Models {
 			models[m] = true
 		}
-		tp := &tenantPolicy{models: models, limits: t.Limits, budgets: t.Budgets, downgrade: t.Downgrade}
+		tp := &tenantPolicy{models: models, limits: t.Limits, budgets: t.Budgets, downgrade: t.Downgrade, alerts: newAlertPolicy(t.Alerts), keys: make(map[string]*keyPolicy)}
+		for _, k := range t.Keys {
+			if len(k.Budgets) > 0 {
+				tp.keys[k.ID] = &keyPolicy{budgets: k.Budgets, alerts: newAlertPolicy(k.Alerts)}
+			}
+		}
 		if t.Redact.On() {
 			patterns := make([]redact.Pattern, len(t.Redact.Patterns))
 			for i, p := range t.Redact.Patterns {
@@ -291,6 +308,12 @@ func New(opts Options) (*Server, error) {
 	}
 	s.breakerKeys = breakerKeys(cfg)
 	s.metrics.WatchBreakers(s.Breakers)
+	s.setBudgetLimits(cfg.Tenants)
+	// The sender starts goroutines, so make it last, after New cannot
+	// fail.
+	if s.alerts == nil && hasWebhook(cfg.Tenants) {
+		s.alerts = alert.NewSender(alert.Options{Logger: s.logger, OnResult: s.metrics.AlertWebhook})
+	}
 	return s, nil
 }
 
@@ -461,7 +484,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, force <-chan struct
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		_ = srv.Close()
+		_ = s.closeAlerts(shutdownCtx)
 		return fmt.Errorf("shut down: %w", err)
+	}
+	if err := s.closeAlerts(shutdownCtx); err != nil {
+		s.logger.WarnContext(ctx, "alert webhooks not sent at shutdown", "error", err.Error())
 	}
 	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)

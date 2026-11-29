@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ykakade/tollgate/internal/budget"
@@ -40,6 +41,10 @@ type tenantPolicy struct {
 	redactor *redact.Redactor
 	// downgrade holds the model downgrade of the tenant (ADR 0035).
 	downgrade config.Downgrade
+	// alerts holds the spend alerts of the tenant budgets, or is nil.
+	alerts *alertPolicy
+	// keys holds the policy of each key with a budget (ADR 0037).
+	keys map[string]*keyPolicy
 }
 
 // admission is the result of the limit check of one request.
@@ -53,7 +58,7 @@ type admission struct {
 	rates   []limiter.Rate
 	budgets []limiter.Budget
 	// used holds the configured budget of each entry in budgets.
-	used     []config.Budget
+	used     []budget.Use
 	decision limiter.Decision
 	// sticky is the key of the sticky routing entry of the session, or "".
 	sticky string
@@ -145,18 +150,32 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 		x.fail(http.StatusTooManyRequests, msg, secs)
 	default:
 		b := a.used[d.DeniedBudget]
-		spend := config.USD(d.Spend[d.DeniedBudget])
-		var msg string
-		if b.Window == config.WindowSession {
-			msg = fmt.Sprintf("The session %q does not have sufficient budget for this request. The session budget is %s USD, and the spend is %s USD. Start a new session, or increase the limit_usd of the session budget.", x.session, b.LimitUSD, spend)
-		} else {
-			msg = fmt.Sprintf("The tenant %q does not have sufficient budget for this request. The month budget is %s USD, and the spend is %s USD. Wait for the next month, or increase the limit_usd of the month budget.", tenant, b.LimitUSD, spend)
-		}
 		x.denied = "budget_" + b.Window
+		if b.KeyID != "" {
+			x.denied = "key_budget_" + b.Window
+		}
 		s.metrics.LimitRejection(telemetry.LimitBudget)
-		x.fail(http.StatusPaymentRequired, msg, 0)
+		x.fail(http.StatusPaymentRequired, budgetMessage(x, b, d.Spend[d.DeniedBudget]), 0)
+		s.checkBudgets(ctx, x, a, d.Spend, d.DeniedBudget)
 	}
 	return nil, false
+}
+
+// budgetMessage returns the message of the 402 response when the hard
+// budget b has no money for the request. It names the budget: of the
+// tenant or of the key.
+func budgetMessage(x *exchange, b budget.Use, spend int64) string {
+	tenant, limit, sp := x.identity.TenantID, b.LimitUSD, config.USD(spend)
+	switch {
+	case b.KeyID != "" && b.Window == config.WindowSession:
+		return fmt.Sprintf("The session %q of the key %q does not have sufficient budget for this request. The session budget of the key is %s USD, and the spend is %s USD. Start a new session, or increase the limit_usd of the session budget of the key.", x.session, b.KeyID, limit, sp)
+	case b.KeyID != "":
+		return fmt.Sprintf("The key %q of the tenant %q does not have sufficient budget for this request. The month budget of the key is %s USD, and the spend is %s USD. Wait for the next month, or increase the limit_usd of the month budget of the key.", b.KeyID, tenant, limit, sp)
+	case b.Window == config.WindowSession:
+		return fmt.Sprintf("The session %q does not have sufficient budget for this request. The session budget of the tenant %q is %s USD, and the spend is %s USD. Start a new session, or increase the limit_usd of the session budget.", x.session, tenant, limit, sp)
+	default:
+		return fmt.Sprintf("The tenant %q does not have sufficient budget for this request. The month budget is %s USD, and the spend is %s USD. Wait for the next month, or increase the limit_usd of the month budget.", tenant, limit, sp)
+	}
 }
 
 // newAdmission returns the admission of the request with the targets of
@@ -166,7 +185,7 @@ func (s *Server) newAdmission(x *exchange, ep endpoint, tp *tenantPolicy, list *
 	a := &admission{}
 	a.est = a.price(s, list, pre, bodyLen, now)
 	if ep.metered {
-		a.budgets, a.used = budget.Budgets(tenant, tp.budgets, x.session, now, a.est.Cost)
+		a.budgets, a.used = budget.Budgets(tp.owners(tenant, x.identity.KeyID), x.session, now, a.est.Cost)
 	} else {
 		// The response has no usage, so the request reserves nothing.
 		a.est = budget.Estimate{}
@@ -213,6 +232,8 @@ func (s *Server) warnSoftBudgets(ctx context.Context, x *exchange, a *admission)
 			s.logger.WarnContext(ctx, "soft budget exceeded",
 				"request_id", x.id,
 				"tenant_id", x.identity.TenantID,
+				"key_id", b.KeyID,
+				"budget", b.Owner(),
 				"window", b.Window,
 				"limit_micro_usd", int64(b.LimitUSD),
 				"spend_micro_usd", a.decision.Spend[i],
@@ -271,14 +292,18 @@ func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 			st.Rates = append(st.Rates, limiter.Adjust{Key: r.Key, Delta: tokens - r.Cost})
 		}
 	}
-	for _, b := range a.budgets {
+	spend := make([]int64, len(a.budgets))
+	for j, b := range a.budgets {
 		st.Budgets = append(st.Budgets, limiter.Adjust{Key: b.Key, Delta: x.cost - b.Amount, TTL: b.TTL})
+		spend[j] = a.decision.Spend[j] - b.Amount + x.cost
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	if err := s.store.Settle(sctx, st); err != nil {
 		s.logger.WarnContext(ctx, "settle failed", "request_id", x.id, "error", err.Error())
+		return
 	}
+	s.checkBudgets(ctx, x, a, spend, -1)
 }
 
 func totalTokens(u provider.Usage) int64 {
@@ -351,8 +376,52 @@ func (s *Server) RestoreSpend(ctx context.Context, sp usage.Spend) error {
 			st.Budgets = append(st.Budgets, limiter.Adjust{Key: budget.SessionKey(ss.TenantID, ss.SessionID), Delta: ss.Cost, TTL: ttl})
 		}
 	}
+	// Only the keys with a budget have counters.
+	for id, cost := range sp.KeyMonth {
+		tenant, key, _ := strings.Cut(id, "/")
+		if cost > 0 && s.keyBudget(tenant, key) {
+			st.Budgets = append(st.Budgets, limiter.Adjust{Key: budget.KeyMonthKey(tenant, key, now), Delta: cost, TTL: budget.MonthTTL(now)})
+		}
+	}
+	for _, ss := range sp.KeySessions {
+		if ss.Cost > 0 && s.keyBudget(ss.TenantID, ss.KeyID) {
+			ttl := budget.SessionTTL - now.Sub(ss.Last)
+			st.Budgets = append(st.Budgets, limiter.Adjust{Key: budget.KeySessionKey(ss.TenantID, ss.KeyID, ss.SessionID), Delta: ss.Cost, TTL: ttl})
+		}
+	}
 	if err := s.store.Settle(ctx, st); err != nil {
 		return fmt.Errorf("restore spend: %w", err)
 	}
+	s.restoreSpendGauges(sp)
 	return nil
+}
+
+// keyBudget reports whether the key of the tenant has a budget.
+func (s *Server) keyBudget(tenant, key string) bool {
+	tp := s.tenants[tenant]
+	return tp != nil && tp.keys[key] != nil
+}
+
+// restoreSpendGauges sets the spend gauge of each month budget in the
+// configuration to the spend that RestoreSpend added.
+func (s *Server) restoreSpendGauges(sp usage.Spend) {
+	for tenant, tp := range s.tenants {
+		if hasMonth(tp.budgets) {
+			s.metrics.BudgetSpend(tenant, "", config.WindowMonth, sp.Month[tenant])
+		}
+		for key, kp := range tp.keys {
+			if hasMonth(kp.budgets) {
+				s.metrics.BudgetSpend(tenant, key, config.WindowMonth, sp.KeyMonth[tenant+"/"+key])
+			}
+		}
+	}
+}
+
+func hasMonth(budgets []config.Budget) bool {
+	for _, b := range budgets {
+		if b.Window == config.WindowMonth {
+			return true
+		}
+	}
+	return false
 }

@@ -157,6 +157,10 @@ type Store interface {
 	Settle(ctx context.Context, s *Settlement) error
 	// Ping checks that the store can be used.
 	Ping(ctx context.Context) error
+	// Claim sets key for ttl if key has no value. It reports whether this
+	// call set it. Spend alerts use it, so that each alert fires one time
+	// for all Tollgate copies that share the store (ADR 0037).
+	Claim(ctx context.Context, key string, ttl time.Duration, now time.Time) (bool, error)
 }
 
 // minute returns the minute number of t and the milliseconds since the

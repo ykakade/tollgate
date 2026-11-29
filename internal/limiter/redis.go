@@ -148,6 +148,15 @@ func (s *Redis) Settle(ctx context.Context, st *Settlement) error {
 	return nil
 }
 
+// Claim implements Store, with SET NX.
+func (s *Redis) Claim(ctx context.Context, key string, ttl time.Duration, _ time.Time) (bool, error) {
+	ok, err := s.client.SetNX(ctx, key, 1, max(ttl, time.Millisecond)).Result()
+	if err != nil {
+		return false, fmt.Errorf("redis claim: %w", err)
+	}
+	return ok, nil
+}
+
 // Ping implements Store.
 func (s *Redis) Ping(ctx context.Context) error {
 	if err := s.client.Ping(ctx).Err(); err != nil {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/ykakade/tollgate/internal/config"
+	"github.com/ykakade/tollgate/internal/budget"
 )
 
 // downgradeHeader is the response header that names the route model that
@@ -56,7 +56,7 @@ func nearLimit(a *admission, ratio float64) int {
 // route. It records the change for the response header, the access log,
 // the usage event and the metrics. b is the budget that caused the
 // downgrade, and spend is its spend in micro-USD.
-func (s *Server) downgrade(ctx context.Context, x *exchange, f *flow, alt *route, b config.Budget, spend int64, reason string) {
+func (s *Server) downgrade(ctx context.Context, x *exchange, f *flow, alt *route, b budget.Use, spend int64, reason string) {
 	tp := s.tenants[x.identity.TenantID]
 	s.logger.WarnContext(ctx, "budget downgrade",
 		"request_id", x.id,
@@ -68,6 +68,7 @@ func (s *Server) downgrade(ctx context.Context, x *exchange, f *flow, alt *route
 		"limit_micro_usd", int64(b.LimitUSD),
 		"spend_micro_usd", spend,
 		"at_ratio", tp.downgrade.AtRatio,
+		"key_id", b.KeyID,
 	)
 	s.metrics.BudgetDowngrade(f.rt.model, alt.model, b.Window)
 	x.downgradedTo = alt.model

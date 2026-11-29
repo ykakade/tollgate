@@ -116,7 +116,14 @@ type setup struct {
 	upstreamURL string
 	// models, if not empty, replaces the models of the tenant.
 	models string
+	// key is added to the mapping of the key "laptop", for example
+	// ", budgets: [{window: month, limit_usd: 1}]".
+	key string
 }
+
+// alertSecret is the value of the environment variable ALERT_SECRET in
+// the configurations of newEnv.
+const alertSecret = "whsec-test"
 
 // newEnv starts a Tollgate server in front of upstream. Both providers point
 // to the same upstream server.
@@ -175,12 +182,12 @@ routes:
 %s
 tenants:
   - id: personal
-    keys: [{id: laptop, hash: %s}]
+    keys: [{id: laptop, hash: %s%s}]
     models: %s
 %s
 %s
-`, s.maxBody, s.drain, upURL, upURL, s.timeouts, s.timeouts, s.extraRoutes, auth.Hash(key), s.models, s.tenant, s.top)
-	vars := map[string]string{"A_KEY": anthropicProviderKey, "O_KEY": openaiProviderKey}
+`, s.maxBody, s.drain, upURL, upURL, s.timeouts, s.timeouts, s.extraRoutes, auth.Hash(key), s.key, s.models, s.tenant, s.top)
+	vars := map[string]string{"A_KEY": anthropicProviderKey, "O_KEY": openaiProviderKey, "ALERT_SECRET": alertSecret}
 	cfg, err := config.Parse("test.yaml", []byte(yaml), config.Env{
 		LookupEnv: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
 		ReadFile: func(string) ([]byte, error) {
@@ -213,6 +220,13 @@ func serve(t *testing.T, up *httptest.Server, cfg *config.Config, key string, s 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.closeAlerts(ctx); err != nil {
+			t.Error(err)
+		}
+	})
 	done := &handlerDone{}
 	ts := httptest.NewServer(done.wrap(srv.Handler()))
 	t.Cleanup(ts.Close)

@@ -39,6 +39,7 @@ func testEnv() Env {
 	}
 	vars["REDIS_URL"] = "redis://localhost:6379/0"
 	vars["ADMIN_TOKEN"] = "admin-secret"
+	vars["ALERT_SECRET"] = "whsec-test"
 	vars["BAD_REDIS_URL"] = "http://user:pw@localhost"
 	return Env{
 		LookupEnv: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
@@ -853,6 +854,126 @@ func TestParseDowngradeErrors(t *testing.T) {
 			for i, e := range ve.Errors {
 				if !strings.HasPrefix(e.Message, tt.want[i]) {
 					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// alertsConfig has a tenant with a month budget and alerts, and a key with
+// its own budgets and alerts (ADR 0037).
+const alertsConfig = `version: 1
+providers:
+  anthropic:
+    kind: anthropic
+    api_key: env:ANTHROPIC_API_KEY
+routes:
+  - model: claude-sonnet-5-5
+    api: anthropic
+    targets: [{provider: anthropic}]
+tenants:
+  - id: team
+    keys:
+      - id: laptop
+        hash: ` + testHash + `
+        budgets:
+          - window: month
+            limit_usd: 20
+          - window: session
+            limit_usd: 2
+            mode: soft
+        alerts:
+          at_ratios: [0.8, 1.5]
+    models: [claude-sonnet-5-5]
+    budgets: [{window: month, limit_usd: 50}]
+    alerts:
+      at_ratios: [1, 0.5, 0.8]
+      webhook:
+        url: https://hooks.example.com/tollgate
+        secret: env:ALERT_SECRET
+`
+
+func TestParseKeyBudgetsAndAlerts(t *testing.T) {
+	cfg, err := Parse("test.yaml", []byte(alertsConfig), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tn := cfg.Tenants[0]
+	wantKey := []Budget{
+		{Window: WindowMonth, LimitUSD: 20_000_000, Mode: ModeHard},
+		{Window: WindowSession, LimitUSD: 2_000_000, Mode: ModeSoft},
+	}
+	if diff := cmp.Diff(wantKey, tn.Keys[0].Budgets); diff != "" {
+		t.Errorf("key budgets differ (-want +got):\n%s", diff)
+	}
+	if a := tn.Alerts; !a.On() || fmt.Sprint(a.AtRatios) != "[1 0.5 0.8]" || !a.Webhook.On() || a.Webhook.URL != "https://hooks.example.com/tollgate" || a.Webhook.Secret.Value() != "whsec-test" {
+		t.Errorf("tenant alerts = %+v", a)
+	}
+	if a := tn.Keys[0].Alerts; fmt.Sprint(a.AtRatios) != "[0.8 1.5]" || a.Webhook.On() {
+		t.Errorf("key alerts = %+v", a)
+	}
+	if !tn.HasBudget() || !tn.HasHardBudget() {
+		t.Error("the tenant has no budget")
+	}
+	// A key budget alone counts as a budget of the tenant.
+	only := Tenant{Keys: []Key{{Budgets: []Budget{{Window: WindowMonth, LimitUSD: 1, Mode: ModeSoft}}}}}
+	if !only.HasBudget() || only.HasHardBudget() {
+		t.Errorf("HasBudget() = %v, HasHardBudget() = %v; want true and false", only.HasBudget(), only.HasHardBudget())
+	}
+	// A configuration without key budgets or alerts has none.
+	cfg, err = Parse("test.yaml", []byte(validConfig), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := cfg.Tenants[0].Keys[0]; k.Budgets != nil || k.Alerts.On() || cfg.Tenants[0].Alerts.On() {
+		t.Errorf("key %+v, tenant alerts %+v; want no budgets and no alerts", k, cfg.Tenants[0].Alerts)
+	}
+}
+
+func TestParseKeyBudgetsAndAlertsErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, old, repl string
+		want            []string
+	}{
+		{"key window", "          - window: month\n            limit_usd: 20", "          - window: year\n            limit_usd: 20", []string{`The budget window "year" of the key "laptop" of the tenant "team" is not known.`}},
+		{"key two windows", "          - window: session", "          - window: month", []string{`The key "laptop" of the tenant "team" has two month budgets.`}},
+		{"key no limit", "limit_usd: 20", "limit_usd: 0", []string{`The month budget of the key "laptop" of the tenant "team" has no limit_usd.`}},
+		{"key mode", "mode: soft", "mode: warn", []string{`The budget mode "warn" of the key "laptop" of the tenant "team" is not known.`}},
+		{"key alerts without budget", "        budgets:\n          - window: month\n            limit_usd: 20\n          - window: session\n            limit_usd: 2\n            mode: soft\n", "", []string{`The key "laptop" of the tenant "team" has alerts, but no budget.`}},
+		{"tenant alerts without budget", "    budgets: [{window: month, limit_usd: 50}]\n", "", []string{`The tenant "team" has alerts, but no budget.`}},
+		{"no ratios", "      at_ratios: [1, 0.5, 0.8]\n", "", []string{`The alerts of the tenant "team" have no at_ratios.`}},
+		{"zero ratio", "at_ratios: [1, 0.5, 0.8]", "at_ratios: [1, 0, 0.8]", []string{`The alert ratio 0 of the tenant "team" is not valid.`}},
+		{"large ratio", "at_ratios: [0.8, 1.5]", "at_ratios: [0.8, 11]", []string{`The alert ratio 11 of the key "laptop" of the tenant "team" is not valid.`}},
+		{"nan ratio", "at_ratios: [1, 0.5, 0.8]", "at_ratios: [1, .nan]", []string{`The alert ratio NaN of the tenant "team" is not valid.`}},
+		{"same ratio", "at_ratios: [1, 0.5, 0.8]", "at_ratios: [1, 0.5, 1]", []string{`The alert ratio 1 of the tenant "team" is in at_ratios two times.`}},
+		{"too many ratios", "at_ratios: [1, 0.5, 0.8]", "at_ratios: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1]", []string{`The alerts of the tenant "team" have more than 10 at_ratios.`}},
+		{"no url", "        url: https://hooks.example.com/tollgate\n", "", []string{`The alert webhook of the tenant "team" has no url.`}},
+		{"bad url", "url: https://hooks.example.com/tollgate", "url: ftp://hooks.example.com/x?token=abc", []string{`The url of the alert webhook of the tenant "team" is not valid.`}},
+		{"url with user", "url: https://hooks.example.com/tollgate", "url: https://u:p@hooks.example.com/", []string{`The url of the alert webhook of the tenant "team" is not valid.`}},
+		{"no secret", "        secret: env:ALERT_SECRET\n", "", []string{`The alert webhook of the tenant "team" has no secret.`}},
+		{"secret not set", "secret: env:ALERT_SECRET", "secret: env:NO_ALERT_SECRET", []string{"The environment variable NO_ALERT_SECRET is not set. Set it to the signing secret of the alert webhook."}},
+		{"secret in file", "secret: env:ALERT_SECRET", "secret: whsec-plain", []string{`The secret of the alert webhook of the tenant "team" is not a reference.`}},
+		{"unknown field", "at_ratios: [0.8, 1.5]", "at_ratio: 0.8", []string{`The field "at_ratio" is not known.`}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(alertsConfig, tt.old) {
+				t.Fatalf("alertsConfig does not contain %q", tt.old)
+			}
+			y := strings.Replace(alertsConfig, tt.old, tt.repl, 1)
+			_, err := Parse("test.yaml", []byte(y), testEnv())
+			ve, ok := errors.AsType[*ValidationError](err)
+			if !ok {
+				t.Fatalf("err = %v, want a *ValidationError", err)
+			}
+			if len(ve.Errors) != len(tt.want) {
+				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
+			}
+			for i, e := range ve.Errors {
+				if !strings.HasPrefix(e.Message, tt.want[i]) {
+					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
+				}
+				if strings.Contains(e.Message, "token=abc") || strings.Contains(e.Message, "u:p@") {
+					t.Errorf("error %d shows the webhook URL: %q", i, e.Message)
 				}
 			}
 		})

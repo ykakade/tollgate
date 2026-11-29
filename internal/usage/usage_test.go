@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -206,6 +207,48 @@ func TestJSONLAndReadSpend(t *testing.T) {
 	}
 	if sp.Events != 7 || sp.Bad != 1 {
 		t.Errorf("events %d, bad %d; want 7 and 1", sp.Events, sp.Bad)
+	}
+}
+
+func TestReadSpendOfKeys(t *testing.T) {
+	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	keyed := func(id, tenant, key, session string, ts time.Time, cost int64) string {
+		e := event(id, tenant, session, ts, cost)
+		e.KeyID = key
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b) + "\n"
+	}
+	in := keyed("1", "a", "laptop", "s1", now.Add(-time.Hour), 100) +
+		keyed("2", "a", "laptop", "", now.Add(-time.Hour), 20) +
+		keyed("3", "a", "ci", "s1", now.Add(-time.Minute), 3) +
+		keyed("4", "a", "laptop", "", time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), 1000) +
+		keyed("5", "b", "", "s2", now.Add(-time.Minute), 7)
+	sp, err := readSpend(strings.NewReader(in), now, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(map[string]int64{"a/laptop": 120, "a/ci": 3}, sp.KeyMonth); diff != "" {
+		t.Errorf("key month spend differs (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[string]int64{"a": 123, "b": 7}, sp.Month); diff != "" {
+		t.Errorf("tenant month spend differs (-want +got):\n%s", diff)
+	}
+	wantKeys := []SessionSpend{
+		{TenantID: "a", KeyID: "ci", SessionID: "s1", Cost: 3, Last: now.Add(-time.Minute)},
+		{TenantID: "a", KeyID: "laptop", SessionID: "s1", Cost: 100, Last: now.Add(-time.Hour)},
+	}
+	if diff := cmp.Diff(wantKeys, sp.KeySessions); diff != "" {
+		t.Errorf("key sessions differ (-want +got):\n%s", diff)
+	}
+	wantSessions := []SessionSpend{
+		{TenantID: "a", SessionID: "s1", Cost: 103, Last: now.Add(-time.Minute)},
+		{TenantID: "b", SessionID: "s2", Cost: 7, Last: now.Add(-time.Minute)},
+	}
+	if diff := cmp.Diff(wantSessions, sp.Sessions); diff != "" {
+		t.Errorf("tenant sessions differ (-want +got):\n%s", diff)
 	}
 }
 

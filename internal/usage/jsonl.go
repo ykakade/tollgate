@@ -114,7 +114,10 @@ func (j *JSONL) Close() error {
 
 // SessionSpend is the spend of one session.
 type SessionSpend struct {
-	TenantID  string
+	TenantID string
+	// KeyID is the key of the requests in KeySessions, and "" in
+	// Sessions.
+	KeyID     string
 	SessionID string
 	Cost      int64
 	// Last is the time of the last event of the session.
@@ -128,6 +131,12 @@ type Spend struct {
 	// Sessions holds the sessions with an event in the session window
 	// before now.
 	Sessions []SessionSpend
+	// KeyMonth holds the spend of each key in the month of now. The map
+	// key is the tenant, "/" and the key ID.
+	KeyMonth map[string]int64
+	// KeySessions holds the spend of each key in each session of
+	// Sessions, for the session budgets of the keys.
+	KeySessions []SessionSpend
 	// Events is the number of events that ReadSpend read.
 	Events int
 	// Bad is the number of lines that are not events.
@@ -139,7 +148,7 @@ type Spend struct {
 // event in the window before now. A missing file has no spend. ReadSpend
 // skips lines that are not events, for example a partial last line.
 func ReadSpend(path string, now time.Time, window time.Duration) (Spend, error) {
-	sp := Spend{Month: make(map[string]int64)}
+	sp := Spend{Month: make(map[string]int64), KeyMonth: make(map[string]int64)}
 	f, err := os.Open(path) //nolint:gosec // The operator gives the path in the configuration.
 	if errors.Is(err, fs.ErrNotExist) {
 		return sp, nil
@@ -152,25 +161,33 @@ func ReadSpend(path string, now time.Time, window time.Duration) (Spend, error) 
 }
 
 func readSpend(r io.Reader, now time.Time, window time.Duration) (Spend, error) {
-	sp := Spend{Month: make(map[string]int64)}
-	type sessionKey struct{ tenant, session string }
+	sp := Spend{Month: make(map[string]int64), KeyMonth: make(map[string]int64)}
+	type sessionKey struct{ tenant, key, session string }
 	sessions := make(map[sessionKey]*SessionSpend)
+	add := func(k sessionKey, e *Event) {
+		s := sessions[k]
+		if s == nil {
+			s = &SessionSpend{TenantID: k.tenant, KeyID: k.key, SessionID: k.session}
+			sessions[k] = s
+		}
+		s.Cost += e.CostMicroUSD
+		if e.TS.After(s.Last) {
+			s.Last = e.TS
+		}
+	}
 	y, m, _ := now.UTC().Date()
 	var err error
 	sp.Events, sp.Bad, err = scan(r, func(e *Event) {
 		if ey, em, _ := e.TS.UTC().Date(); ey == y && em == m {
 			sp.Month[e.TenantID] += e.CostMicroUSD
+			if e.KeyID != "" {
+				sp.KeyMonth[e.TenantID+"/"+e.KeyID] += e.CostMicroUSD
+			}
 		}
 		if e.SessionID != "" {
-			k := sessionKey{e.TenantID, e.SessionID}
-			s := sessions[k]
-			if s == nil {
-				s = &SessionSpend{TenantID: e.TenantID, SessionID: e.SessionID}
-				sessions[k] = s
-			}
-			s.Cost += e.CostMicroUSD
-			if e.TS.After(s.Last) {
-				s.Last = e.TS
+			add(sessionKey{e.TenantID, "", e.SessionID}, e)
+			if e.KeyID != "" {
+				add(sessionKey{e.TenantID, e.KeyID, e.SessionID}, e)
 			}
 		}
 	})
@@ -178,13 +195,20 @@ func readSpend(r io.Reader, now time.Time, window time.Duration) (Spend, error) 
 		return sp, err
 	}
 	for _, s := range sessions {
-		if now.Sub(s.Last) < window {
+		if now.Sub(s.Last) >= window {
+			continue
+		}
+		if s.KeyID == "" {
 			sp.Sessions = append(sp.Sessions, *s)
+		} else {
+			sp.KeySessions = append(sp.KeySessions, *s)
 		}
 	}
-	slices.SortFunc(sp.Sessions, func(a, b SessionSpend) int {
-		return cmp.Or(strings.Compare(a.TenantID, b.TenantID), strings.Compare(a.SessionID, b.SessionID))
-	})
+	order := func(a, b SessionSpend) int {
+		return cmp.Or(strings.Compare(a.TenantID, b.TenantID), strings.Compare(a.KeyID, b.KeyID), strings.Compare(a.SessionID, b.SessionID))
+	}
+	slices.SortFunc(sp.Sessions, order)
+	slices.SortFunc(sp.KeySessions, order)
 	return sp, nil
 }
 

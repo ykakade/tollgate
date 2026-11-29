@@ -201,7 +201,7 @@ func (v *validator) validatePrices(c *Config) {
 		targets[r.Model] = append(targets[r.Model], r.Targets...)
 	}
 	for i, t := range c.Tenants {
-		if len(t.Budgets) == 0 {
+		if !t.HasBudget() {
 			continue
 		}
 		for j, m := range t.Models {
@@ -491,7 +491,7 @@ func (v *validator) validateTenants(tenants []Tenant, routeModels map[string]boo
 		if len(t.Models) == 0 {
 			v.add(line, "The tenant %q has no models. Add one route model or more to models.", t.ID)
 		}
-		v.validateLimits(i, t)
+		v.validateLimits(i, &tenants[i])
 		v.validateRedact(i, t)
 		for j, m := range t.Models {
 			switch {
@@ -504,34 +504,99 @@ func (v *validator) validateTenants(tenants []Tenant, routeModels map[string]boo
 	}
 }
 
-func (v *validator) validateLimits(i int, t Tenant) {
+func (v *validator) validateLimits(i int, t *Tenant) {
 	if l := t.Limits.RequestsPerMinute; l < 0 || l > maxRequestsPerMinute {
 		v.add(v.line("tenants", i, "limits", "requests_per_minute"), "The requests_per_minute of the tenant %q is not valid. Use a number from 0 (no limit) to %d.", t.ID, maxRequestsPerMinute)
 	}
 	if l := t.Limits.TokensPerMinute; l < 0 || l > maxTokensPerMinute {
 		v.add(v.line("tenants", i, "limits", "tokens_per_minute"), "The tokens_per_minute of the tenant %q is not valid. Use a number from 0 (no limit) to %d.", t.ID, int64(maxTokensPerMinute))
 	}
+	v.validateBudgets([]any{"tenants", i}, fmt.Sprintf("the tenant %q", t.ID), t.Budgets)
+	v.validateAlerts([]any{"tenants", i}, fmt.Sprintf("the tenant %q", t.ID), &t.Alerts, len(t.Budgets) > 0)
+	for j, k := range t.Keys {
+		owner := fmt.Sprintf("the key %q of the tenant %q", k.ID, t.ID)
+		v.validateBudgets([]any{"tenants", i, "keys", j}, owner, k.Budgets)
+		v.validateAlerts([]any{"tenants", i, "keys", j}, owner, &t.Keys[j].Alerts, len(k.Budgets) > 0)
+	}
+}
+
+// validateBudgets checks the budgets of a tenant or a key. The path is the
+// path of the tenant or the key in the YAML tree, and the owner names it in
+// messages, for example `the tenant "personal"`.
+func (v *validator) validateBudgets(path []any, owner string, budgets []Budget) {
+	at := func(more ...any) int { return v.line(append(append([]any(nil), path...), more...)...) }
 	windows := make(map[string]bool)
-	for j, b := range t.Budgets {
-		line := v.line("tenants", i, "budgets", j)
+	for j, b := range budgets {
 		switch b.Window {
 		case WindowMonth, WindowSession:
 			if windows[b.Window] {
-				v.add(v.line("tenants", i, "budgets", j, "window"), "The tenant %q has two %s budgets. Remove one of them.", t.ID, b.Window)
+				v.add(at("budgets", j, "window"), "%s has two %s budgets. Remove one of them.", capital(owner), b.Window)
 			}
 			windows[b.Window] = true
 		case "":
-			v.add(line, "A budget of the tenant %q has no window. Set window to month or session.", t.ID)
+			v.add(at("budgets", j), "A budget of %s has no window. Set window to month or session.", owner)
 		default:
-			v.add(v.line("tenants", i, "budgets", j, "window"), "The budget window %q of the tenant %q is not known. Use month or session.", b.Window, t.ID)
+			v.add(at("budgets", j, "window"), "The budget window %q of %s is not known. Use month or session.", b.Window, owner)
 		}
 		if b.LimitUSD <= 0 {
-			v.add(v.line("tenants", i, "budgets", j, "limit_usd"), "The %s budget of the tenant %q has no limit_usd. Set limit_usd to an amount more than 0.", b.Window, t.ID)
+			v.add(at("budgets", j, "limit_usd"), "The %s budget of %s has no limit_usd. Set limit_usd to an amount more than 0.", b.Window, owner)
 		}
 		if b.Mode != ModeHard && b.Mode != ModeSoft {
-			v.add(v.line("tenants", i, "budgets", j, "mode"), "The budget mode %q of the tenant %q is not known. Use hard or soft.", b.Mode, t.ID)
+			v.add(at("budgets", j, "mode"), "The budget mode %q of %s is not known. Use hard or soft.", b.Mode, owner)
 		}
 	}
+}
+
+// validateAlerts checks the spend alerts of a tenant or a key (ADR 0037),
+// and resolves the secret of the webhook.
+func (v *validator) validateAlerts(path []any, owner string, a *Alerts, hasBudgets bool) {
+	at := func(more ...any) int { return v.line(append(append([]any(nil), path...), more...)...) }
+	if !v.isSet(append(append([]any(nil), path...), "alerts")...) {
+		return
+	}
+	switch {
+	case !a.On():
+		v.add(at("alerts"), "The alerts of %s have no at_ratios. Add one ratio or more, for example [0.5, 0.8, 1], or remove alerts.", owner)
+	case len(a.AtRatios) > maxAlertRatios:
+		v.add(at("alerts", "at_ratios"), "The alerts of %s have more than %d at_ratios. Remove some ratios.", owner, maxAlertRatios)
+	case !hasBudgets:
+		v.add(at("alerts"), "%s has alerts, but no budget. Add a budget, or remove alerts.", capital(owner))
+	}
+	seen := make(map[float64]bool)
+	for j, r := range a.AtRatios {
+		switch {
+		case math.IsNaN(r) || r <= 0 || r > maxAlertRatio:
+			v.add(at("alerts", "at_ratios", j), "The alert ratio %v of %s is not valid. Use a number more than 0 and not more than %d, for example 0.8.", r, owner, maxAlertRatio)
+		case seen[r]:
+			v.add(at("alerts", "at_ratios", j), "The alert ratio %v of %s is in at_ratios two times. Remove one of them.", r, owner)
+		}
+		seen[r] = true
+	}
+	w := &a.Webhook
+	if !v.isSet(append(append([]any(nil), path...), "alerts", "webhook")...) {
+		return
+	}
+	u, err := url.Parse(w.URL)
+	switch {
+	case w.URL == "":
+		v.add(at("alerts", "webhook"), "The alert webhook of %s has no url. Add the http or https URL of the endpoint.", owner)
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "":
+		// Do not show the value: the URL can have a token in its path or query.
+		v.add(at("alerts", "webhook", "url"), "The url of the alert webhook of %s is not valid. Use an http or https URL with no user name, for example https://hooks.example.com/tollgate.", owner)
+	}
+	if !w.Secret.IsSet() {
+		v.add(at("alerts", "webhook"), "The alert webhook of %s has no secret. Add secret, for example env:TOLLGATE_ALERT_SECRET. Tollgate signs each alert with it.", owner)
+		return
+	}
+	v.resolveSecret(&w.Secret, fmt.Sprintf("The secret of the alert webhook of %s", owner), "the signing secret of the alert webhook")
+}
+
+// capital returns s with its first letter in upper case.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // validateDowngrades checks the model downgrade of each tenant (ADR 0035).
@@ -555,7 +620,7 @@ func (v *validator) validateDowngrades(tenants []Tenant, routes []Route) {
 			v.add(v.line("tenants", i, "downgrade"), "The downgrade of the tenant %q has no models. Add a model to downgrade.models, or remove downgrade.", t.ID)
 			continue
 		}
-		if len(t.Budgets) == 0 {
+		if !t.HasBudget() {
 			v.add(v.line("tenants", i, "downgrade"), "The tenant %q has a downgrade, but no budget. Add a budget, or remove downgrade.", t.ID)
 		}
 		allowed := make(map[string]bool, len(t.Models))

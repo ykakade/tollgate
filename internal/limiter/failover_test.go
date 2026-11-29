@@ -15,6 +15,9 @@ var errBroken = errors.New("broken")
 func (broken) Admit(context.Context, *Request) (Decision, error) { return Decision{}, errBroken }
 func (broken) Settle(context.Context, *Settlement) error         { return errBroken }
 func (broken) Ping(context.Context) error                        { return errBroken }
+func (broken) Claim(context.Context, string, time.Duration, time.Time) (bool, error) {
+	return false, errBroken
+}
 
 func TestFailoverUsesMain(t *testing.T) {
 	main := NewMemory()
@@ -84,5 +87,18 @@ func TestFailoverHardBudgetFailsClosed(t *testing.T) {
 	}
 	if _, err := f.Admit(t.Context(), req); !errors.Is(err, ErrUnavailable) || !errors.Is(err, errBackoff) {
 		t.Errorf("Admit() in the backoff time: error = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestFailoverClaimUsesLocal(t *testing.T) {
+	var ops []string
+	f := &Failover{Main: broken{}, Local: NewMemory(), OnError: func(op string, _ error) { ops = append(ops, op) }}
+	for i, want := range []bool{true, false} {
+		if ok, err := f.Claim(t.Context(), "alert", time.Hour, at(1)); ok != want || err != nil {
+			t.Errorf("claim %d = %v, %v; want %v from the local store", i, ok, err, want)
+		}
+	}
+	if len(ops) != 2 || ops[0] != "claim" {
+		t.Errorf("OnError operations = %v, want two claims", ops)
 	}
 }

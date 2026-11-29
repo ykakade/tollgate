@@ -217,6 +217,31 @@ func storeSuite(t *testing.T, newStore func(t *testing.T) Store) {
 			t.Error(err)
 		}
 	})
+
+	t.Run("claim", func(t *testing.T) {
+		s := newStore(t)
+		k := prefix() + ":alert"
+		var won atomic.Int64
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				ok, err := s.Claim(t.Context(), k, time.Hour, at(1))
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					won.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if won.Load() != 1 {
+			t.Errorf("%d of 20 parallel claims of one key won, want 1", won.Load())
+		}
+		if ok, err := s.Claim(t.Context(), k+"2", time.Hour, at(2)); !ok || err != nil {
+			t.Errorf("Claim() of a new key = %v, %v; want true", ok, err)
+		}
+	})
 }
 
 func mustAdmit(t *testing.T, s Store, r *Request) Decision {

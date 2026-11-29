@@ -290,6 +290,8 @@ type budgetView struct {
 
 type keyView struct {
 	ID string `json:"id"`
+	// Budgets holds the budgets of the key, if it has any (ADR 0037).
+	Budgets []budgetView `json:"budgets,omitempty"`
 	usage.Totals
 }
 
@@ -305,6 +307,20 @@ type tenantView struct {
 	Budgets  []budgetView `json:"budgets"`
 	Redacted []string     `json:"redaction"`
 	Keys     []keyView    `json:"keys"`
+}
+
+// budgetViews returns the views of budgets. A month budget has the month
+// spend in monthSpend.
+func budgetViews(budgets []config.Budget, monthSpend *int64) []budgetView {
+	out := []budgetView{}
+	for _, b := range budgets {
+		bv := budgetView{Window: b.Window, LimitUSD: b.LimitUSD.String(), Mode: b.Mode}
+		if b.Window == config.WindowMonth {
+			bv.SpendMicroUSD = monthSpend
+		}
+		out = append(out, bv)
+	}
+	return out
 }
 
 // keys lists the tenants and their keys, with the usage of each key in
@@ -325,15 +341,10 @@ func (a *API) keys(w http.ResponseWriter, _ *http.Request) {
 		for _, k := range t.Keys {
 			tot := byKey[t.ID+"/"+k.ID]
 			spend += tot.CostMicroUSD
-			tv.Keys = append(tv.Keys, keyView{ID: k.ID, Totals: tot})
+			keySpend := tot.CostMicroUSD
+			tv.Keys = append(tv.Keys, keyView{ID: k.ID, Budgets: budgetViews(k.Budgets, &keySpend), Totals: tot})
 		}
-		for _, b := range t.Budgets {
-			bv := budgetView{Window: b.Window, LimitUSD: b.LimitUSD.String(), Mode: b.Mode}
-			if b.Window == config.WindowMonth {
-				bv.SpendMicroUSD = &spend
-			}
-			tv.Budgets = append(tv.Budgets, bv)
-		}
+		tv.Budgets = budgetViews(t.Budgets, &spend)
 		tv.Redacted = append(tv.Redacted, t.Redact.Kinds...)
 		for _, p := range t.Redact.Patterns {
 			tv.Redacted = append(tv.Redacted, p.Name)

@@ -125,6 +125,20 @@ tenants:
     #   - window: session
     #     limit_usd: 5
     #     mode: hard
+    # A key can have its own budgets, inside the budgets of the tenant:
+    # keys:
+    #   - id: laptop
+    #     hash: sha256:...
+    #     budgets:
+    #       - window: month
+    #         limit_usd: 20
+    # Fire an alert one time in each window when the spend of a budget
+    # reaches each ratio of its limit. The webhook gets a signed POST.
+    # alerts:
+    #   at_ratios: [0.5, 0.8, 1]
+    #   webhook:
+    #     url: https://hooks.example.com/tollgate
+    #     secret: env:TOLLGATE_ALERT_SECRET
     # With a budget, send requests to a cheaper model when the spend of a
     # budget is at at_ratio of its limit, instead of status 402.
     # downgrade:

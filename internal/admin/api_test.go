@@ -26,7 +26,7 @@ routes:
 tenants:
   - id: team
     keys:
-      - {id: laptop, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+      - {id: laptop, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000001", budgets: [{window: month, limit_usd: 10}]}
       - {id: ci, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000002"}
     models: [claude-sonnet-5-5]
     limits: {requests_per_minute: 60}
@@ -159,6 +159,14 @@ func TestAPIBreakersKeysInfo(t *testing.T) {
 	}
 	if *team.Budgets[0].SpendMicroUSD != 400_999 || team.Budgets[1].SpendMicroUSD != nil || strings.Join(team.Redacted, ",") != "email,TICKET" {
 		t.Errorf("team budgets: %+v, redaction %v", team.Budgets, team.Redacted)
+	}
+	// Only the key with a budget shows budgets, with the month spend of
+	// the key.
+	if kb := team.Keys[0].Budgets; len(kb) != 1 || kb[0].LimitUSD != "10.00" || kb[0].Mode != "hard" || *kb[0].SpendMicroUSD != 400_999 || team.Keys[1].Budgets != nil {
+		t.Errorf("key budgets: %+v and %+v", team.Keys[0].Budgets, team.Keys[1].Budgets)
+	}
+	if strings.Contains(body, `"id":"ci","budgets"`) {
+		t.Errorf("a key without a budget shows budgets: %s", body)
 	}
 	var info struct {
 		Version string `json:"version"`

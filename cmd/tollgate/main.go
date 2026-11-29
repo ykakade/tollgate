@@ -408,8 +408,8 @@ func loadIndex(ctx context.Context, index *usage.Index, path string, logger *slo
 	return nil
 }
 
-// restoreSpend rebuilds the month and session spend of the memory store
-// from the usage file (ADR 0019).
+// restoreSpend rebuilds the month and session spend of the tenants and the
+// keys in the memory store from the usage file (ADR 0019).
 func restoreSpend(ctx context.Context, srv *server.Server, path string, logger *slog.Logger) error {
 	sp, err := usage.ReadSpend(path, time.Now(), budget.SessionTTL)
 	if err != nil {
@@ -428,6 +428,8 @@ func restoreSpend(ctx context.Context, srv *server.Server, path string, logger *
 		"tenants", len(sp.Month),
 		"sessions", len(sp.Sessions),
 		"month_spend_micro_usd", month,
+		"keys", len(sp.KeyMonth),
+		"key_sessions", len(sp.KeySessions),
 	)
 	return nil
 }

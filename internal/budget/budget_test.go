@@ -77,7 +77,8 @@ func TestBudgets(t *testing.T) {
 		{Window: config.WindowMonth, LimitUSD: 50_000_000, Mode: config.ModeHard},
 		{Window: config.WindowSession, LimitUSD: 5_000_000, Mode: config.ModeSoft},
 	}
-	got, used := Budgets("p", cb, "s1", now, 123)
+	tenant := []Owner{{Tenant: "p", Budgets: cb}}
+	got, used := Budgets(tenant, "s1", now, 123)
 	want := []limiter.Budget{
 		{Key: "tg:bud:{p}:month:2026-10", Limit: 50_000_000, Amount: 123, Hard: true, TTL: MonthTTL(now)},
 		{Key: "tg:bud:sess:{p}:s1", Limit: 5_000_000, Amount: 123, TTL: SessionTTL},
@@ -85,12 +86,46 @@ func TestBudgets(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Budgets() differs (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(cb, used); diff != "" {
+	wantUsed := []Use{{Budget: cb[0], Period: "2026-10"}, {Budget: cb[1], Period: "s1"}}
+	if diff := cmp.Diff(wantUsed, used); diff != "" {
 		t.Errorf("used budgets differ (-want +got):\n%s", diff)
 	}
-	got, used = Budgets("p", cb, "", now, 123)
+	got, used = Budgets(tenant, "", now, 123)
 	if len(got) != 1 || len(used) != 1 || used[0].Window != config.WindowMonth {
 		t.Errorf("Budgets() without a session = %v, %v; want the month budget only", got, used)
+	}
+}
+
+func TestKeyBudgets(t *testing.T) {
+	month := config.Budget{Window: config.WindowMonth, LimitUSD: 50_000_000, Mode: config.ModeHard}
+	keyMonth := config.Budget{Window: config.WindowMonth, LimitUSD: 10_000_000, Mode: config.ModeHard}
+	keySession := config.Budget{Window: config.WindowSession, LimitUSD: 1_000_000, Mode: config.ModeSoft}
+	got, used := Budgets([]Owner{
+		{Tenant: "p", Budgets: []config.Budget{month}},
+		{Tenant: "p", KeyID: "laptop", Budgets: []config.Budget{keyMonth, keySession}},
+	}, "s1", now, 9)
+	want := []limiter.Budget{
+		{Key: "tg:bud:{p}:month:2026-10", Limit: 50_000_000, Amount: 9, Hard: true, TTL: MonthTTL(now)},
+		{Key: "tg:bud:{p}:key:laptop:month:2026-10", Limit: 10_000_000, Amount: 9, Hard: true, TTL: MonthTTL(now)},
+		{Key: "tg:bud:keysess:{p}:laptop:s1", Limit: 1_000_000, Amount: 9, TTL: SessionTTL},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Budgets() differs (-want +got):\n%s", diff)
+	}
+	if used[0].Owner() != OwnerTenant || used[1].Owner() != OwnerKey || used[2].KeyID != "laptop" || used[2].Period != "s1" {
+		t.Errorf("used budgets = %+v", used)
+	}
+	if KeyMonthKey("p", "laptop", now) == MonthKey("p", now) || KeySessionKey("p", "laptop", "s1") == SessionKey("p", "laptop:s1") {
+		t.Error("a key budget counter has the key of a tenant budget counter")
+	}
+}
+
+func TestAlertKey(t *testing.T) {
+	if got := AlertKey(MonthKey("p", now), 0.8); got != "tg:alert:tg:bud:{p}:month:2026-10:0.8" {
+		t.Errorf("AlertKey() = %q", got)
+	}
+	if AlertKey("k", 1) == AlertKey("k", 0.1) {
+		t.Error("two ratios have the same alert key")
 	}
 }
 

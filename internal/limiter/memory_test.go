@@ -30,3 +30,15 @@ func TestMemoryExpires(t *testing.T) {
 		t.Errorf("%d counters after the sweep, want 0", n)
 	}
 }
+
+func TestMemoryClaimExpires(t *testing.T) {
+	m := NewMemory()
+	for _, tt := range []struct {
+		sec  float64
+		want bool
+	}{{0, true}, {10, false}, {3599, false}, {3600, true}, {3601, false}} {
+		if got, err := m.Claim(t.Context(), "alert", time.Hour, at(tt.sec)); got != tt.want || err != nil {
+			t.Errorf("Claim() at %vs = %v, %v; want %v", tt.sec, got, err, tt.want)
+		}
+	}
+}

@@ -109,6 +109,18 @@ func (m *Memory) Settle(_ context.Context, s *Settlement) error {
 	return nil
 }
 
+// Claim implements Store.
+func (m *Memory) Claim(_ context.Context, key string, ttl time.Duration, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sweep(now)
+	if it, ok := m.items[key]; ok && now.Before(it.expires) {
+		return false, nil
+	}
+	m.items[key] = item{v: 1, expires: now.Add(ttl)}
+	return true, nil
+}
+
 // Ping implements Store. The memory store is always available.
 func (m *Memory) Ping(context.Context) error { return nil }
 

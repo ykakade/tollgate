@@ -159,9 +159,16 @@ func (s *Server) roomOf(x *exchange, a *admission) *cutoff {
 		room := b.Limit - (a.decision.Spend[j] - b.Amount)
 		if c == nil || room < c.room {
 			w := a.used[j]
-			msg := fmt.Sprintf("The month budget of the tenant %q is used. Tollgate stopped the response. Wait for the next month, or increase the limit_usd of the month budget.", x.identity.TenantID)
-			if w.Window == config.WindowSession {
+			var msg string
+			switch {
+			case w.KeyID != "" && w.Window == config.WindowSession:
+				msg = fmt.Sprintf("The budget of the session %q of the key %q is used. Tollgate stopped the response. Start a new session, or increase the limit_usd of the session budget of the key.", x.session, w.KeyID)
+			case w.KeyID != "":
+				msg = fmt.Sprintf("The month budget of the key %q of the tenant %q is used. Tollgate stopped the response. Wait for the next month, or increase the limit_usd of the month budget of the key.", w.KeyID, x.identity.TenantID)
+			case w.Window == config.WindowSession:
 				msg = fmt.Sprintf("The budget of the session %q is used. Tollgate stopped the response. Start a new session, or increase the limit_usd of the session budget.", x.session)
+			default:
+				msg = fmt.Sprintf("The month budget of the tenant %q is used. Tollgate stopped the response. Wait for the next month, or increase the limit_usd of the month budget.", x.identity.TenantID)
 			}
 			c = &cutoff{room: room, window: w.Window, message: msg}
 		}
@@ -170,13 +177,23 @@ func (s *Server) roomOf(x *exchange, a *admission) *cutoff {
 }
 
 // sessionHeader sets the x-tollgate-session-remaining-usd header: the money
-// left in the session budget after the reservation of the request.
+// left in the session budget after the reservation of the request. If the
+// tenant and the key both have a session budget, it is the smaller amount.
 func sessionHeader(x *exchange, a *admission) {
+	if a.decision.Local {
+		return
+	}
+	left := int64(-1)
 	for j, b := range a.used {
-		if b.Window != config.WindowSession || a.decision.Local {
+		if b.Window != config.WindowSession {
 			continue
 		}
-		left := max(int64(b.LimitUSD)-a.decision.Spend[j], 0)
+		l := max(int64(b.LimitUSD)-a.decision.Spend[j], 0)
+		if left < 0 || l < left {
+			left = l
+		}
+	}
+	if left >= 0 {
 		if x.limitHeader == nil {
 			x.limitHeader = make(http.Header)
 		}

@@ -30,7 +30,7 @@ type Failover struct {
 	// Failover uses DefaultBackoff.
 	Backoff time.Duration
 	// OnError, if not nil, gets each error of Main, with the operation:
-	// "admit", "settle" or "ping".
+	// "admit", "settle", "claim" or "ping".
 	OnError func(op string, err error)
 
 	// downUntil is the Unix time in nanoseconds until which Admit does
@@ -89,6 +89,19 @@ func (f *Failover) Settle(ctx context.Context, s *Settlement) error {
 		return err
 	}
 	return nil
+}
+
+// Claim implements Store. If Main fails, Claim uses Local, so the claim
+// holds only for this Tollgate copy.
+func (f *Failover) Claim(ctx context.Context, key string, ttl time.Duration, now time.Time) (bool, error) {
+	if now.UnixNano() >= f.downUntil.Load() {
+		ok, err := f.Main.Claim(ctx, key, ttl, now)
+		if err == nil {
+			return ok, nil
+		}
+		f.report("claim", err)
+	}
+	return f.Local.Claim(ctx, key, ttl, now)
 }
 
 // Ping implements Store. It reports the state of Main.
