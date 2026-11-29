@@ -83,6 +83,16 @@ links: ## Check the links in the Markdown files. Needs lychee.
 	@command -v lychee >/dev/null || { echo "lychee is not installed. Install it from https://lychee.cli.rs and try again." >&2; exit 1; }
 	lychee --no-progress './**/*.md'
 
+IMAGE ?= tollgate:local
+
+.PHONY: image
+image: ## Build the release Docker image as IMAGE (default tollgate:local).
+	docker build --build-arg VERSION="$$(git describe --tags --always --dirty 2>/dev/null)" --build-arg COMMIT="$$(git rev-parse HEAD 2>/dev/null)" -t $(IMAGE) .
+
+.PHONY: image-check
+image-check: ## Start the IMAGE and check that its health check passes.
+	IMAGE=$(IMAGE) deploy/docker/check.sh
+
 COMPOSE ?= docker compose -f deploy/compose/compose.yaml
 
 .PHONY: demo

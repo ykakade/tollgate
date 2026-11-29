@@ -21,6 +21,15 @@ updates:
     commit-message:
       prefix: chore
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      release-image:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+  - package-ecosystem: docker
     directory: /deploy/compose
     schedule:
       interval: weekly

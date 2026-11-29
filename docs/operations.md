@@ -36,6 +36,8 @@ If Tollgate does not start, read the messages on standard error. Each message te
 
 Use `/healthz` for a liveness probe and `/readyz` for a readiness probe.
 
+In an image or a host without `curl`, run `tollgate healthcheck`. It sends a request to `http://127.0.0.1:8080/healthz` and exits with 0 only if the status is 200. Use `-url` for another address and `-timeout` for another time limit (default 3s). The `HEALTHCHECK` of the Docker image runs this command. See [Run with Docker](quickstart.md#run-with-docker).
+
 The body of `/readyz` has the state of the limit store, for example `{"status":"ready","store":"ok"}`. If Redis does not answer, the body has `"store":"unavailable"`, and the status stays 200 ([ADR 0020](adr/0020-readyz-store.md)). Monitor this field to find a Redis outage.
 
 ## Metrics and traces

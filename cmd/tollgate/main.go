@@ -51,6 +51,7 @@ Commands:
   keys create       Make a virtual key for a client.
   config validate   Check a configuration file.
   report            Show the cost and the cache use from the usage file.
+  healthcheck       Check that a running gateway answers on /healthz.
   version           Show the version of this binary.
   help              Show this help.
 
@@ -103,6 +104,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runConfigValidate(rest[1:], stdout, stderr)
 	case "report":
 		return runReport(rest, stdout, stderr)
+	case "healthcheck":
+		return runHealthcheck(ctx, rest, stdout, stderr)
 	case "version":
 		if len(rest) > 0 {
 			fmt.Fprintf(stderr, "The version command takes no arguments. Remove %q and try again.\n", rest[0])

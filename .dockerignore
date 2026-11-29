@@ -7,3 +7,5 @@ data
 web/node_modules
 docs/video/node_modules
 docs/video/out
+dist
+docs/node_modules

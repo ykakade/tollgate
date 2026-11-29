@@ -1,5 +1,5 @@
 # Builds the tollgate and fakeprovider binaries for the demo stack.
-# The release image of M8 is built by GoReleaser, not by this file.
+# The release image is built from the Dockerfile at the repository root.
 FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
