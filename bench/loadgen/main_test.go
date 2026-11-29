@@ -144,7 +144,15 @@ func TestRunAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := buf.String()
-	for _, want := range []string{"### anthropic\n", "### Idle memory", "### openai-stream\n", "TTFB p50 ms", "% of direct", "| proxy |"} {
+	wants := []string{"### anthropic\n", "### openai-stream\n", "TTFB p50 ms", "% of direct", "| proxy |"}
+	// The idle memory step needs /proc, so the report has its section
+	// only when the step ran.
+	if pid != 0 {
+		wants = append(wants, "### Idle memory")
+	} else if strings.Contains(report, "### Idle memory") {
+		t.Errorf("the report has an idle memory section without an idle memory step:\n%s", report)
+	}
+	for _, want := range wants {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report does not contain %q:\n%s", want, report)
 		}
