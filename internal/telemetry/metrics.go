@@ -75,6 +75,7 @@ type Metrics struct {
 	switches        *prometheus.CounterVec
 	budgetWarnings  prometheus.Counter
 	budgetCutoffs   *prometheus.CounterVec
+	downgrades      *prometheus.CounterVec
 
 	breakers *breakerCollector
 	dropped  *droppedCollector
@@ -158,6 +159,10 @@ func NewMetrics() *Metrics {
 			Namespace: Namespace, Name: "budget_cutoffs_total",
 			Help: "Streams that Tollgate stopped because a hard budget had no money left, by budget window.",
 		}, []string{"window"}),
+		downgrades: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: Namespace, Name: "budget_downgrades_total",
+			Help: "Requests that Tollgate sent to a cheaper route because a budget was near its limit, by requested route, new route and budget window.",
+		}, []string{"route", "to", "window"}),
 		breakers: newBreakerCollector(),
 		dropped:  newDroppedCollector(),
 	}
@@ -168,6 +173,7 @@ func NewMetrics() *Metrics {
 		m.requests, m.duration, m.ttft, m.itl, m.overhead, m.tokens, m.cost,
 		m.fallbacks, m.retries, m.retryExhausted, m.limitRejections,
 		m.activeStreams, m.storeErrors, m.cacheLoss, m.switches, m.budgetWarnings, m.budgetCutoffs,
+		m.downgrades,
 		m.breakers, m.dropped,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -257,6 +263,12 @@ func (m *Metrics) SessionBudgetWarning() { m.budgetWarnings.Inc() }
 // BudgetCutoff records a stream that Tollgate stopped because a hard
 // budget of the window had no money left.
 func (m *Metrics) BudgetCutoff(window string) { m.budgetCutoffs.WithLabelValues(window).Inc() }
+
+// BudgetDowngrade records a request for route that Tollgate sent to the
+// route to, because a budget of the window was near its limit.
+func (m *Metrics) BudgetDowngrade(route, to, window string) {
+	m.downgrades.WithLabelValues(route, to, window).Inc()
+}
 
 // Retry records an extra attempt after a failed attempt to provider. If
 // the extra attempt goes to a different target, Retry also records a

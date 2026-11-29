@@ -78,6 +78,57 @@ Without `x-tollgate-session`, Tollgate derives a session ID from the original pr
 | `hard` | Tollgate sends status 402 with the error type `budget_exceeded`. The Anthropic and OpenAI SDKs do not send the request again. |
 | `soft` | Tollgate sends the request, and writes a `soft budget exceeded` warning to the log. |
 
+### Model downgrade
+
+A tenant can use a cheaper model when a budget is near its limit, instead of status 402. Then a long agent task can finish ([ADR 0035](adr/0035-budget-downgrade.md)).
+
+For each request to a model in `downgrade.models`, Tollgate checks the budgets of the tenant. The request goes to the cheaper route model in these cases:
+
+- The spend of a budget, with the reservation of the request, is at `downgrade.at_ratio` of its `limit_usd` or more. This applies to hard and soft budgets.
+- A hard budget has no money for the requested model, but it has money for the cheaper model.
+
+If a hard budget has no money for the cheaper model too, Tollgate sends status 402. Rate limits do not cause a downgrade.
+
+To downgrade requests near the budget, do these steps:
+
+1. Make sure that the tenant has a budget and can use the two models:
+
+   ```yaml
+   models: [claude-opus-5-5, claude-sonnet-5-5]
+   budgets:
+     - window: month
+       limit_usd: 50
+   ```
+
+2. Add the downgrade to the tenant:
+
+   ```yaml
+   downgrade:
+     at_ratio: 0.9
+     models:
+       claude-opus-5-5: claude-sonnet-5-5
+   ```
+
+3. Restart Tollgate.
+
+Result: When the month spend is at 45 USD or more, requests for `claude-opus-5-5` go to the targets of the `claude-sonnet-5-5` route.
+
+To downgrade only when the budget has no money for the requested model, set `at_ratio` to `1`.
+
+A downgraded request has these records:
+
+| Record | Value |
+| --- | --- |
+| Response header `x-tollgate-downgraded-to` | The route model that replaced the requested model, for example `claude-sonnet-5-5`. `x-tollgate-model` shows the model of the target. |
+| Warning log `budget downgrade` | `route_model`, `downgraded_to`, `reason` (`near_limit` or `no_budget`), `window`, `limit_micro_usd`, `spend_micro_usd` and `at_ratio`. |
+| Access log and usage event | `downgraded_to`. `route_model` stays the model that the client sent. |
+| Metric `tollgate_budget_downgrades_total` | One count for each downgraded request, with the labels `route`, `to` and `window`. |
+
+If Tollgate refuses the configuration, read the error message. It names the model that is not in the `models` list of the tenant, or that has no route for the same API.
+
+A downgraded request does not use the prompt cache of the requested model. The first request after the downgrade can cost more input than a cache read.
+Near the limit, a request keeps the reservation of the requested model until it settles. A downgraded request in the `no_budget` case reserves the cost of the cheaper model.
+
 ### Reserve and settle
 
 1. Before Tollgate sends a request, it reserves the estimated cost against each budget ([ADR 0005](adr/0005-budgets.md)). The estimate is the cost of the input estimate and of the smaller of `max_tokens` and `reservation.output_tokens` ([ADR 0018](adr/0018-reservation-size.md)).

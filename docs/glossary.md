@@ -19,6 +19,7 @@ All Tollgate documents use these words with these meanings only. If a document n
 | circuit breaker | A switch for each provider, model, and region. When too many requests fail, the breaker opens, and Tollgate sends no requests to that target for a period. |
 | connect timeout | The longest time that Tollgate waits for a connection to a provider. |
 | data plane | The listener that receives client requests. By default, it listens on `:8080`. |
+| downgrade | To send a request to a cheaper route model, because a budget of the tenant is near its limit. |
 | drain | The shutdown steps: Tollgate refuses new requests and lets open streams finish. |
 | error event | An event that Tollgate adds to a stream when the provider fails after the first byte. Then Tollgate closes the stream. |
 | exact cache | A cache that returns a stored response only for a request with the same bytes and the same tenant. |

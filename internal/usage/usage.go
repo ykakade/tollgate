@@ -59,6 +59,9 @@ type Event struct {
 	// BudgetCutoff is true if Tollgate stopped the stream because a hard
 	// budget had no money left (ADR 0029).
 	BudgetCutoff bool `json:"budget_cutoff,omitempty"`
+	// DowngradedTo is the route model that replaced RouteModel because a
+	// budget of the tenant was near its limit (ADR 0035).
+	DowngradedTo string `json:"downgraded_to,omitempty"`
 	// Redacted is the number of values that Tollgate masked in the
 	// request (ADR 0031).
 	Redacted int `json:"redacted,omitempty"`

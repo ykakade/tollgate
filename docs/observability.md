@@ -32,6 +32,7 @@ All Tollgate metrics have the prefix `tollgate_`. The Go runtime metrics (`go_*`
 | `tollgate_cache_loss_micro_usd_total` | counter | `route`, `provider` | Upper bound of extra input cost after a target switch. |
 | `tollgate_session_budget_warnings_total` | counter | none | Requests that crossed the configured session warning ratio. |
 | `tollgate_budget_cutoffs_total` | counter | `window` | Streams stopped by a hard budget. |
+| `tollgate_budget_downgrades_total` | counter | `route`, `to`, `window` | Requests that Tollgate sent to a cheaper route because a budget was near its limit. See [model downgrade](limits.md#model-downgrade). |
 | `tollgate_store_errors_total` | counter | `store`, `op` | Failed calls to Redis, by operation: `admit`, `settle` or `ping`. |
 
 The label values come from the configuration, so their number stays small:
@@ -98,6 +99,7 @@ The server span has these attributes, if the request has them:
 | `tollgate.cost_micro_usd`, `tollgate.usage_estimated` | The cost, and `true` if the provider sent no usage. |
 | `tollgate.usage.cache_read_tokens`, `tollgate.usage.cache_write_tokens` | The prompt cache tokens. |
 | `tollgate.denied_by` | The limit that refused the request. |
+| `tollgate.downgraded_to` | The route model that replaced the requested model, if a budget was near its limit. |
 
 Each attempt span has `gen_ai.operation.name`, `gen_ai.provider.name` (`anthropic`, `openai`, `gcp.vertex_ai` or `ollama`), `gen_ai.request.model` (the model of the target), `gen_ai.request.max_tokens`, `tollgate.attempt` (1 for the first attempt), `tollgate.target`, and `http.response.status_code`.
 A failed attempt has the status `Error` and an `error.type`: the upstream status, or a reason such as `first_token_timeout`.
@@ -112,6 +114,8 @@ If the receiver is not available, Tollgate drops the spans. It writes one warnin
 
 Each response from a provider has the header `x-tollgate-overhead-ms`: the time in Tollgate before the first upstream request, in milliseconds with three decimals, for example `0.214`.
 It is the same value as `overhead_us` in the access log and `tollgate_gateway_overhead_seconds`.
+
+A request that Tollgate sent to a cheaper model has the header `x-tollgate-downgraded-to`, with the route model that replaced the requested model. See [model downgrade](limits.md#model-downgrade).
 
 ## Admin port
 

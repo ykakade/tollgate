@@ -200,6 +200,7 @@ Tollgate sends spans in the OTLP JSON encoding. The `OTEL_EXPORTER_OTLP_HEADERS`
 | `models` | list of text | none | The route model names that the keys of the tenant can use. Each name must have a route. |
 | `limits` | mapping | no limits | The rate limits of the tenant. |
 | `budgets` | list | none | The budgets of the tenant. |
+| `downgrade` | mapping | none | The model downgrade of the tenant. See [downgrade](#downgrade). |
 
 ### limits
 
@@ -219,6 +220,22 @@ Each budget has a different window. See [budgets](limits.md#budgets).
 | `window` | text | none | `month` for the calendar month in UTC. `session` for the requests with the same explicit or derived session ID. |
 | `limit_usd` | amount | none | The largest spend in USD, with at most 6 decimal places, for example `50` or `0.25`. |
 | `mode` | text | `hard` | `hard` refuses requests with status 402 when the budget has no money left. `soft` only writes a warning to the log. |
+
+### downgrade
+
+A downgrade sends a request to a cheaper route model when a budget of the tenant is near its limit. The downgrade is off by default. See [model downgrade](limits.md#model-downgrade).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `at_ratio` | number | `0.9` | The part of the `limit_usd` of a budget at which Tollgate downgrades a request. The spend includes the reservation of the request. Use a number more than 0 and not more than 1. |
+| `models` | mapping | none | Each key is a route model that the tenant sends. Its value is the cheaper route model that replaces it. |
+
+These rules apply:
+
+- The tenant must have one budget or more.
+- Each key and each value must be in the `models` list of the tenant.
+- If a key has a route for an API, the value must have a route for the same API.
+- Tollgate applies one step only. If `a` downgrades to `b` and `b` downgrades to `c`, a request for `a` goes to `b`.
 
 ### keys
 

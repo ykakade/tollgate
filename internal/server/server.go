@@ -277,7 +277,7 @@ func New(opts Options) (*Server, error) {
 		for _, m := range t.Models {
 			models[m] = true
 		}
-		tp := &tenantPolicy{models: models, limits: t.Limits, budgets: t.Budgets}
+		tp := &tenantPolicy{models: models, limits: t.Limits, budgets: t.Budgets, downgrade: t.Downgrade}
 		if t.Redact.On() {
 			patterns := make([]redact.Pattern, len(t.Redact.Patterns))
 			for i, p := range t.Redact.Patterns {

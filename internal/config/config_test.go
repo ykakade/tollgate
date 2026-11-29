@@ -765,3 +765,96 @@ func TestAgentSettings(t *testing.T) {
 		})
 	}
 }
+
+// downgradeConfig has two Anthropic routes, an OpenAI route, a budget and
+// a downgrade.
+const downgradeConfig = `version: 1
+providers:
+  anthropic:
+    kind: anthropic
+    api_key: env:ANTHROPIC_API_KEY
+  local:
+    kind: ollama
+routes:
+  - model: claude-opus-5-5
+    api: anthropic
+    targets: [{provider: anthropic}]
+  - model: claude-sonnet-5-5
+    api: anthropic
+    targets: [{provider: anthropic}]
+  - model: local-coder
+    api: openai
+    targets: [{provider: local}]
+tenants:
+  - id: team
+    keys: [{id: laptop, hash: ` + testHash + `}]
+    models: [claude-opus-5-5, claude-sonnet-5-5, local-coder]
+    budgets: [{window: month, limit_usd: 50}]
+    downgrade:
+      at_ratio: 0.8
+      models:
+        claude-opus-5-5: claude-sonnet-5-5
+`
+
+func TestParseDowngrade(t *testing.T) {
+	cfg, err := Parse("test.yaml", []byte(downgradeConfig), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Downgrade{AtRatio: 0.8, Models: map[string]string{"claude-opus-5-5": "claude-sonnet-5-5"}}
+	if diff := cmp.Diff(want, cfg.Tenants[0].Downgrade); diff != "" || !cfg.Tenants[0].Downgrade.On() {
+		t.Errorf("downgrade differs (-want +got):\n%s", diff)
+	}
+	cfg, err = Parse("test.yaml", []byte(strings.Replace(downgradeConfig, "      at_ratio: 0.8\n", "", 1)), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Tenants[0].Downgrade.AtRatio; got != DefaultDowngradeRatio {
+		t.Errorf("default at_ratio = %v, want %v", got, DefaultDowngradeRatio)
+	}
+	cfg, err = Parse("test.yaml", []byte(validConfig), testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tenants[0].Downgrade.On() {
+		t.Error("a tenant without downgrade has a downgrade")
+	}
+}
+
+func TestParseDowngradeErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, old, repl string
+		want            []string
+	}{
+		{"ratio zero", "at_ratio: 0.8", "at_ratio: 0", []string{`The downgrade at_ratio of the tenant "team" is not valid.`}},
+		{"ratio too large", "at_ratio: 0.8", "at_ratio: 1.5", []string{`The downgrade at_ratio of the tenant "team" is not valid.`}},
+		{"ratio nan", "at_ratio: 0.8", "at_ratio: .nan", []string{`The downgrade at_ratio of the tenant "team" is not valid.`}},
+		{"no models", "      models:\n        claude-opus-5-5: claude-sonnet-5-5\n", "", []string{`The downgrade of the tenant "team" has no models.`}},
+		{"no budget", "    budgets: [{window: month, limit_usd: 50}]\n", "", []string{`The tenant "team" has a downgrade, but no budget.`}},
+		{"model not allowed", "models: [claude-opus-5-5, claude-sonnet-5-5, local-coder]", "models: [claude-sonnet-5-5, local-coder]", []string{`The downgrade of the tenant "team" has the model "claude-opus-5-5", but the tenant cannot use it.`}},
+		{"target not allowed", "models: [claude-opus-5-5, claude-sonnet-5-5, local-coder]", "models: [claude-opus-5-5, local-coder]", []string{`The model "claude-sonnet-5-5" is the downgrade of "claude-opus-5-5", but the tenant "team" cannot use it.`}},
+		{"same model", "claude-opus-5-5: claude-sonnet-5-5", "claude-opus-5-5: claude-opus-5-5", []string{`The downgrade of the model "claude-opus-5-5" of the tenant "team" has no different model.`}},
+		{"empty model", "claude-opus-5-5: claude-sonnet-5-5", "claude-opus-5-5: ''", []string{`The downgrade of the model "claude-opus-5-5" of the tenant "team" has no different model.`}},
+		{"other api", "claude-opus-5-5: claude-sonnet-5-5", "claude-opus-5-5: local-coder", []string{`The model "claude-opus-5-5" has an anthropic route, but its downgrade "local-coder" has no anthropic route.`}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(downgradeConfig, tt.old) {
+				t.Fatalf("downgradeConfig does not contain %q", tt.old)
+			}
+			y := strings.Replace(downgradeConfig, tt.old, tt.repl, 1)
+			_, err := Parse("test.yaml", []byte(y), testEnv())
+			ve, ok := errors.AsType[*ValidationError](err)
+			if !ok {
+				t.Fatalf("err = %v, want a *ValidationError", err)
+			}
+			if len(ve.Errors) != len(tt.want) {
+				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
+			}
+			for i, e := range ve.Errors {
+				if !strings.HasPrefix(e.Message, tt.want[i]) {
+					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
+				}
+			}
+		})
+	}
+}

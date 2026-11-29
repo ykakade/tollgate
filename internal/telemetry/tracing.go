@@ -46,6 +46,7 @@ const (
 	AttrCacheWriteTokens = attribute.Key("tollgate.usage.cache_write_tokens")
 	AttrTarget           = attribute.Key("tollgate.target")
 	AttrDeniedBy         = attribute.Key("tollgate.denied_by")
+	AttrDowngradedTo     = attribute.Key("tollgate.downgraded_to")
 )
 
 // OperationChat is the gen_ai.operation.name of Messages and Chat

@@ -41,6 +41,7 @@ Each record has a number, a status, and a date. To change a decision, write a ne
 | [0032](0032-admin-usage-index.md) | Serve a read-only admin API from a bounded event index | Accepted |
 | [0033](0033-embedded-dashboard.md) | Embed the dashboard build in the Go binary | Accepted |
 | [0034](0034-runaway-agents.md) | Stop agents that repeat a failed tool use, from the conversation in the request | Accepted |
+| [0035](0035-budget-downgrade.md) | Downgrade the model near a budget limit, as an opt-in for each tenant | Accepted |
 
 ## Template
 

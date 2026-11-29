@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The `runaway` kind of `tollgate_limit_rejections_total`, the `runaway` value of `denied_by` in the access log, and the `FuzzScan` fuzz target.
 - The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
 - The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
+- An opt-in model downgrade for each tenant. When the spend of a budget reaches `downgrade.at_ratio` of its limit, or a hard budget has no money for the requested model, Tollgate sends the request to the cheaper route model in `downgrade.models` instead of status 402. The response has the `x-tollgate-downgraded-to` header. The access log, the usage event and the span have `downgraded_to`, Tollgate writes a `budget downgrade` warning, and `tollgate_budget_downgrades_total` counts the requests. See [ADR 0035](docs/adr/0035-budget-downgrade.md).
 
 ### Changed
 
