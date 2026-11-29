@@ -102,6 +102,7 @@ export default defineConfig({
           {text: 'Observability', link: '/observability'},
           {text: 'Operations', link: '/operations'},
           {text: 'Benchmark', link: '/benchmark'},
+          {text: 'Comparison', link: '/comparison'},
         ],
       },
       {

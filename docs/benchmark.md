@@ -2,7 +2,7 @@
 
 This page measures the latency that Tollgate adds to each request. The load generator sends the same mix of Anthropic requests two times: direct to a fake provider, and through Tollgate. The fake provider waits a fixed time before the first token and between tokens, as a real model does. So the difference between the two runs is the overhead of the gateway.
 
-The benchmark needs no API key and costs no money. Run it with `make bench`. You can also point it at another gateway, such as LiteLLM or Portkey. See [benchmark another gateway](#benchmark-another-gateway).
+The benchmark needs no API key and costs no money. Run it with `make bench`. You can also point it at another gateway, such as LiteLLM or Portkey. See [benchmark another gateway](#benchmark-another-gateway). The [comparison](comparison.md) puts these numbers next to other gateways.
 
 ![Tollgate added at most 0.74 ms to the median time to first token](assets/bench.svg)
 
@@ -245,4 +245,4 @@ BENCH_TARGET=http://127.0.0.1:8787 BENCH_TARGET_NAME=portkey \
   make bench
 ```
 
-Tollgate has not tested this Portkey command. If the gateway does not answer with status 200, the script stops after 60 s. Send one request with `curl` to see the error.
+Tollgate has not tested this Portkey command. The Portkey documentation says that the gateway blocks custom hosts on `localhost`, `127.0.0.1` and private addresses by default, and it describes the `TRUSTED_CUSTOM_HOSTS` allowlist only for enterprise deployments ([custom hosts](https://portkey.ai/docs/product/ai-gateway/custom-hosts)). So the open-source gateway can refuse the fake provider. If the gateway does not answer with status 200, the script stops after 60 s. Send one request with `curl` to see the error.
