@@ -86,6 +86,7 @@ duration: 15s measured after 3s warmup, for each scenario
 ```
 
 The binaries are from commit `c367f67`. At the time of the run, the only uncommitted change was the `CHANGELOG.md` entry of this benchmark, so the code is the same as the commit.
+The results do not include the changes after that commit, for example runaway agent detection, which is now on by default. Run `make bench` to measure the current code.
 
 The machine is a desktop computer. Other processes ran on it during the benchmark, and the CPU governor was `powersave`. Turbo boost was on. The CPU sets keep the proxy off the CPUs of the mock upstream and the load generator, but other processes could use any CPU.
 
