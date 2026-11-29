@@ -6,7 +6,7 @@ The test sends each file through Tollgate. The client must get the same bytes, a
 
 ## Source of the files
 
-The files in this directory were written by hand from the event formats in the Anthropic and OpenAI API documentation. They are not recorded from a real provider. The usage numbers in them are examples, not measurements.
+The files in this directory were written by hand from the event formats in the Anthropic and OpenAI API documentation, which includes the OpenAI Responses API. They are not recorded from a real provider. The usage numbers in them are examples, not measurements.
 
 | File | Content |
 | --- | --- |
@@ -18,6 +18,9 @@ The files in this directory were written by hand from the event formats in the A
 | `openai_text_usage.sse` | Text and the final usage chunk |
 | `openai_tool_calls.sse` | Tool call chunks, with cached and reasoning tokens |
 | `openai_completion.json` | A response that is not a stream |
+| `openai_responses_text.sse` | A Responses API stream with text |
+| `openai_responses_tool_call.sse` | A Responses API stream with a reasoning summary and a function call, with cached and reasoning tokens |
+| `openai_responses.json` | A Responses API response that is not a stream |
 
 ## Record real responses
 

@@ -1,6 +1,6 @@
-// Command fakeprovider is a test server that speaks the Anthropic Messages API
-// and the OpenAI Chat Completions API wire formats. It always returns the same
-// reply. Use it to test Tollgate and its clients without a real provider.
+// Command fakeprovider is a test server that speaks the Anthropic Messages
+// API, the OpenAI Chat Completions API and the OpenAI Responses API wire
+// formats. It always returns the same reply. Use it to test Tollgate and its clients without a real provider.
 //
 // The -scenario flag makes every request fail on purpose, for example
 // -scenario status:529. The x-fake-scenario header does the same for one

@@ -371,6 +371,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/messages", s.proxy(endpoint{api: config.APIAnthropic, path: "/v1/messages", metered: true}))
 	mux.Handle("POST "+countTokensPath, s.proxy(endpoint{api: config.APIAnthropic, path: countTokensPath}))
 	mux.Handle("POST /v1/chat/completions", s.proxy(endpoint{api: config.APIOpenAI, path: "/v1/chat/completions", metered: true}))
+	mux.Handle("POST "+responsesPath, s.proxy(endpoint{api: config.APIOpenAI, path: responsesPath, metered: true, responses: true}))
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("/", s.notFound)
@@ -412,7 +413,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 	}
 	x := s.begin(w, r, api)
 	defer s.finish(r.Context(), x)
-	x.fail(http.StatusNotFound, fmt.Sprintf("Tollgate has no endpoint for %s %s. Use POST /v1/messages or POST /v1/chat/completions.", r.Method, r.URL.Path), 0)
+	x.fail(http.StatusNotFound, fmt.Sprintf("Tollgate has no endpoint for %s %s. Use POST /v1/messages, POST /v1/chat/completions or POST /v1/responses.", r.Method, r.URL.Path), 0)
 }
 
 // Serve accepts connections on ln until ctx ends. Then it drains (ADR

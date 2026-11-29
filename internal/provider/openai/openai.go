@@ -1,5 +1,6 @@
-// Package openai is the adapter and usage meter for the OpenAI Chat
-// Completions API. Ollama also uses this format.
+// Package openai is the adapter and the usage meters for the OpenAI Chat
+// Completions API and the OpenAI Responses API. Ollama also uses the Chat
+// Completions format.
 package openai
 
 import (

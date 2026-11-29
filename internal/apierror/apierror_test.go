@@ -3,6 +3,7 @@ package apierror
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ykakade/tollgate/internal/config"
@@ -53,5 +54,15 @@ func TestStreamEvent(t *testing.T) {
 	}
 	if got, want := string(StreamEvent(config.APIOpenAI, "m")), "data: {\"error\":{\"message\":\"m\",\"type\":\"server_error\",\"param\":null,\"code\":\"gateway_error\"}}\n\n"; got != want {
 		t.Errorf("openai event = %q, want %q", got, want)
+	}
+}
+
+func TestResponsesStreamEvent(t *testing.T) {
+	want := "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"object\":\"response\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"m\"}}}\n\n"
+	if got := string(ResponsesStreamEvent("m")); got != want {
+		t.Errorf("event = %q, want %q", got, want)
+	}
+	if got := string(ResponsesStreamEvent("\xff")); !strings.Contains(got, "Tollgate cannot show the error message.") {
+		t.Errorf("event for invalid UTF-8 = %q", got)
 	}
 }

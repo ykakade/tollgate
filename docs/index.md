@@ -41,7 +41,7 @@ features:
     link: /admin-api
     linkText: Admin API and dashboard
   - title: Native API formats
-    details: Anthropic /v1/messages and OpenAI /v1/chat/completions keep their format. Streams pass through byte for byte, unless redaction or a budget cutoff changes them.
+    details: Anthropic /v1/messages, OpenAI /v1/chat/completions and OpenAI /v1/responses keep their format. Streams pass through byte for byte, unless redaction or a budget cutoff changes them.
     link: /configuration
     linkText: Configuration
 ---

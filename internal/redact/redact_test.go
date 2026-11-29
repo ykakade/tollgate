@@ -170,6 +170,38 @@ func TestStreamUnmaskerOpenAI(t *testing.T) {
 	}
 }
 
+func TestStreamUnmaskerResponses(t *testing.T) {
+	r := newRedactor(t)
+	_, m, err := r.Mask([]byte(`{"input":"Call 10.1.2.3"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := "event: response.output_text.delta\n" +
+		`data: {"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Host [I"}` + "\n\n" +
+		"event: response.output_text.delta\n" +
+		`data: {"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"P_1] [I"}` + "\n\n" +
+		"event: response.output_text.done\n" +
+		`data: {"type":"response.output_text.done","sequence_number":3,"item_id":"msg_1","output_index":0,"content_index":0,"text":"Host [IP_1] [I"}` + "\n\n" +
+		"event: response.function_call_arguments.delta\n" +
+		`data: {"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":1,"delta":"{\"ip\":\"[IP_1]\"}"}` + "\n\n" +
+		"event: response.completed\n" +
+		`data: {"type":"response.completed","response":{"output":[{"content":[{"text":"Host [IP_1] [I"}]}],"usage":{"input_tokens":9}}}` + "\n\n"
+	for _, n := range []int{3, 1000} {
+		got := events(t, feed(t, m, FormatOpenAIResponses, stream, n))
+		want := []string{
+			`response.output_text.delta|{"content_index":0,"delta":"Host ","item_id":"msg_1","output_index":0,"sequence_number":1,"type":"response.output_text.delta"}`,
+			`response.output_text.delta|{"content_index":0,"delta":"10.1.2.3 ","item_id":"msg_1","output_index":0,"sequence_number":2,"type":"response.output_text.delta"}`,
+			`response.output_text.delta|{"content_index":0,"delta":"[I","item_id":"msg_1","output_index":0,"type":"response.output_text.delta"}`,
+			`response.output_text.done|{"type":"response.output_text.done","sequence_number":3,"item_id":"msg_1","output_index":0,"content_index":0,"text":"Host 10.1.2.3 [I"}`,
+			`response.function_call_arguments.delta|{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":1,"delta":"{\"ip\":\"10.1.2.3\"}"}`,
+			`response.completed|{"type":"response.completed","response":{"output":[{"content":[{"text":"Host 10.1.2.3 [I"}]}],"usage":{"input_tokens":9}}}`,
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("chunk size %d:\n got %s\nwant %s", n, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
 func FuzzMask(f *testing.F) {
 	f.Add([]byte(`{"a":"ann@example.com 4111111111111111"}`))
 	f.Add([]byte(`["10.0.0.1",{"k":"123-45-6789"}]`))

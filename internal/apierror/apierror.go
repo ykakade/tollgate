@@ -106,3 +106,38 @@ func StreamEvent(api config.API, message string) []byte {
 	}
 	return append(append([]byte("data: "), body...), "\n\n"...)
 }
+
+// responsesFailed is the data of a response.failed event of the Responses
+// API.
+type responsesFailed struct {
+	Type     string            `json:"type"`
+	Response responsesResponse `json:"response"`
+}
+
+type responsesResponse struct {
+	Object string         `json:"object"`
+	Status string         `json:"status"`
+	Error  responsesError `json:"error"`
+}
+
+// responsesError is the error object of a Responses API response.
+type responsesError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ResponsesStreamEvent returns an error event for a Responses API stream
+// that started. It is a response.failed event, the event that the Responses
+// API sends when a response fails, with the code server_error. Codex CLI
+// shows its message, and the OpenAI SDK gives it to the caller as the last
+// event of the stream.
+func ResponsesStreamEvent(message string) []byte {
+	b, err := json.Marshal(responsesFailed{
+		Type:     "response.failed",
+		Response: responsesResponse{Object: "response", Status: "failed", Error: responsesError{Code: "server_error", Message: message}},
+	})
+	if err != nil {
+		return ResponsesStreamEvent("Tollgate cannot show the error message.")
+	}
+	return append(append([]byte("event: response.failed\ndata: "), b...), "\n\n"...)
+}

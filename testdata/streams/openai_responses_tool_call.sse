@@ -1,0 +1,57 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_Example1","object":"response","created_at":1761300000,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-example","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"medium","summary":null},"store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","description":"Get the current weather in a location.","parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]},"strict":true}],"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_Example1","object":"response","created_at":1761300000,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-example","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"medium","summary":null},"store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","description":"Get the current weather in a location.","parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]},"strict":true}],"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"id":"rs_Example1","type":"reasoning","summary":[]}}
+
+event: response.reasoning_summary_part.added
+data: {"type":"response.reasoning_summary_part.added","sequence_number":3,"item_id":"rs_Example1","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":""}}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":4,"item_id":"rs_Example1","output_index":0,"summary_index":0,"delta":"**Checking","obfuscation":"aB"}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","sequence_number":5,"item_id":"rs_Example1","output_index":0,"summary_index":0,"delta":" the weather**\n\nThe user asks for Paris.","obfuscation":"aB"}
+
+event: response.reasoning_summary_text.done
+data: {"type":"response.reasoning_summary_text.done","sequence_number":6,"item_id":"rs_Example1","output_index":0,"summary_index":0,"text":"**Checking the weather**\n\nThe user asks for Paris."}
+
+event: response.reasoning_summary_part.done
+data: {"type":"response.reasoning_summary_part.done","sequence_number":7,"item_id":"rs_Example1","output_index":0,"summary_index":0,"part":{"type":"summary_text","text":"**Checking the weather**\n\nThe user asks for Paris."}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"id":"rs_Example1","type":"reasoning","summary":[{"type":"summary_text","text":"**Checking the weather**\n\nThe user asks for Paris."}],"encrypted_content":"gAAAAABexampleEncryptedReasoning=="}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":9,"output_index":1,"item":{"id":"fc_Example1","type":"function_call","status":"in_progress","arguments":"","call_id":"call_Example1","name":"get_weather"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":10,"item_id":"fc_Example1","output_index":1,"delta":"{\"","obfuscation":"q"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":11,"item_id":"fc_Example1","output_index":1,"delta":"location","obfuscation":"q"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":12,"item_id":"fc_Example1","output_index":1,"delta":"\":\"","obfuscation":"q"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":13,"item_id":"fc_Example1","output_index":1,"delta":"Paris","obfuscation":"q"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":14,"item_id":"fc_Example1","output_index":1,"delta":", France","obfuscation":"q"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":15,"item_id":"fc_Example1","output_index":1,"delta":"\"}","obfuscation":"q"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":16,"item_id":"fc_Example1","output_index":1,"arguments":"{\"location\":\"Paris, France\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":17,"output_index":1,"item":{"id":"fc_Example1","type":"function_call","status":"completed","arguments":"{\"location\":\"Paris, France\"}","call_id":"call_Example1","name":"get_weather"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":18,"response":{"id":"resp_Example1","object":"response","created_at":1761300000,"status":"completed","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-example","output":[{"id":"rs_Example1","type":"reasoning","summary":[{"type":"summary_text","text":"**Checking the weather**\n\nThe user asks for Paris."}],"encrypted_content":"gAAAAABexampleEncryptedReasoning=="},{"id":"fc_Example1","type":"function_call","status":"completed","arguments":"{\"location\":\"Paris, France\"}","call_id":"call_Example1","name":"get_weather"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"medium","summary":null},"store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","description":"Get the current weather in a location.","parameters":{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]},"strict":true}],"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":2150,"input_tokens_details":{"cached_tokens":1920},"output_tokens":118,"output_tokens_details":{"reasoning_tokens":64},"total_tokens":2268},"user":null,"metadata":{}}}
+

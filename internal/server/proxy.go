@@ -40,12 +40,28 @@ const statusClientClosed = 499
 //nolint:gosec // This is an API path, not a credential.
 const countTokensPath = "/v1/messages/count_tokens"
 
+// responsesPath is the path of the OpenAI Responses API.
+const responsesPath = "/v1/responses"
+
 // endpoint is one proxy path.
 type endpoint struct {
 	api  config.API
 	path string
 	// metered is true if responses of the endpoint have token usage.
 	metered bool
+	// responses is true for the OpenAI Responses API. It uses the routes
+	// of the openai API, with its own usage meter and stream events (ADR
+	// 0036).
+	responses bool
+}
+
+// format returns the wire format of the endpoint: the API of its routes,
+// or "openai_responses" for the Responses API.
+func (ep endpoint) format() string {
+	if ep.responses {
+		return redact.FormatOpenAIResponses
+	}
+	return string(ep.api)
 }
 
 // exchange holds the state of one request, for the response and the access
@@ -56,6 +72,9 @@ type exchange struct {
 	api   config.API
 	id    string
 	start time.Time
+	// responses is true for a request to the Responses API, which has its
+	// own stream error event.
+	responses bool
 
 	// span is the server span of the request.
 	span       trace.Span
@@ -328,6 +347,7 @@ func (s *Server) proxy(ep endpoint) http.Handler {
 	return s.traced(ep.path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		x := s.begin(w, r, ep.api)
+		x.responses = ep.responses
 		defer s.finish(ctx, x)
 		if !s.tracker.enter() {
 			x.fail(http.StatusServiceUnavailable, "Tollgate is stopping and does not accept new requests. Send the request again.", drainRetryAfter)
@@ -368,7 +388,7 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 	}
 	if f.rt.cacheTTL > 0 && ep.metered {
 		x.cache = "miss"
-		key := respcache.NewKey(x.identity.TenantID, string(ep.api), f.rt.model, x.r.Header, f.clientBody)
+		key := respcache.NewKey(x.identity.TenantID, ep.format(), f.rt.model, x.r.Header, f.clientBody)
 		_, span := s.tracer.Start(ctx, "cache")
 		e, ok := s.cache.Get(key, s.now())
 		span.End()
@@ -564,18 +584,26 @@ func (s *Server) writeStreamEvent(x *exchange, meter provider.Meter, message str
 	if bm, ok := innerMeter(meter).(boundaryMeter); ok && !bm.AtBoundary() {
 		event = append(event, "\n\n"...)
 	}
-	event = append(event, apierror.StreamEvent(x.api, message)...)
+	if x.responses {
+		event = append(event, apierror.ResponsesStreamEvent(message)...)
+	} else {
+		event = append(event, apierror.StreamEvent(x.api, message)...)
+	}
 	if _, err := x.w.Write(event); err == nil { //nolint:gosec // An event stream is not HTML, and the message is JSON-encoded.
 		_ = http.NewResponseController(x.w).Flush()
 	}
 }
 
-func newMeter(api config.API, stream bool) provider.Meter {
+func newMeter(ep endpoint, stream bool) provider.Meter {
 	switch {
-	case api == config.APIAnthropic && stream:
+	case ep.api == config.APIAnthropic && stream:
 		return anthropic.NewStreamMeter()
-	case api == config.APIAnthropic:
+	case ep.api == config.APIAnthropic:
 		return anthropic.NewBodyMeter()
+	case ep.responses && stream:
+		return openai.NewResponsesStreamMeter()
+	case ep.responses:
+		return openai.NewResponsesBodyMeter()
 	case stream:
 		return openai.NewStreamMeter()
 	default:

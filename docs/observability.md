@@ -77,7 +77,7 @@ Tollgate does not add trace headers to provider requests. A `traceparent` header
 
 | Span | Kind | Parent | Description |
 | --- | --- | --- | --- |
-| `POST /v1/messages`, `POST /v1/chat/completions` or `POST /v1/messages/count_tokens` | server | the client span, if any | The full request. |
+| `POST /v1/messages`, `POST /v1/chat/completions`, `POST /v1/responses` or `POST /v1/messages/count_tokens` | server | the client span, if any | The full request. |
 | `auth` | internal | the server span | The key check. |
 | `preflight` | internal | the server span | The body read, the model check, and the body for the first target. |
 | `limit check` | internal | the server span | The rate limit and budget check, with the Redis call if the store is Redis. |

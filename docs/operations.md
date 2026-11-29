@@ -145,6 +145,7 @@ If the provider stops or fails after Tollgate sent the first byte of a stream, T
 
 - Anthropic routes get `event: error` with an `error` object.
 - OpenAI routes get a `data:` line with an `error` object.
+- The Responses API gets a `response.failed` event. Its `response.error` object has the code `server_error` and the Tollgate message.
 
 The official Anthropic and OpenAI SDKs show these events as errors. The access log keeps the usage that the provider sent before the failure.
 

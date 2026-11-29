@@ -6,9 +6,11 @@
 # million tokens (1 USD = 1,000,000 micro-USD). To change a price, add an
 # entry with a later effective_from date. Do not change an old entry.
 #
-# Source: https://platform.claude.com/docs/en/about-claude/pricing
-# (read on 2026-10-24). The effective_from date is the date that the prices
-# were read, not the date that the provider set them.
+# Sources: https://platform.claude.com/docs/en/about-claude/pricing
+# (read on 2026-10-24) for the anthropic entries, and
+# https://developers.openai.com/api/docs/pricing (read on 2026-11-28, the
+# Standard prices) for the openai entries. The effective_from date is the
+# date that the prices were read, not the date that the provider set them.
 
 - provider: anthropic
   model: claude-fable-5-1
@@ -59,6 +61,54 @@
       cache_read: 50000
       cache_write: 625000
       cache_write_1h: 1000000
+
+# OpenAI models for Codex CLI and other clients of the Responses API and the
+# Chat Completions API. OpenAI has no price for cache writes. GPT-5.5 and
+# GPT-5.4 have higher prices for a prompt with more than 272,000 input
+# tokens.
+- provider: openai
+  model: gpt-5.5
+  effective_from: 2026-11-28
+  micro_usd_per_mtok:
+    input: 5000000
+    output: 30000000
+    cache_read: 500000
+  long_context:
+    above_prompt_tokens: 272000
+    micro_usd_per_mtok:
+      input: 10000000
+      output: 45000000
+      cache_read: 1000000
+
+- provider: openai
+  model: gpt-5.4
+  effective_from: 2026-11-28
+  micro_usd_per_mtok:
+    input: 2500000
+    output: 15000000
+    cache_read: 250000
+  long_context:
+    above_prompt_tokens: 272000
+    micro_usd_per_mtok:
+      input: 5000000
+      output: 22500000
+      cache_read: 500000
+
+- provider: openai
+  model: gpt-5.4-mini
+  effective_from: 2026-11-28
+  micro_usd_per_mtok:
+    input: 750000
+    output: 4500000
+    cache_read: 75000
+
+- provider: openai
+  model: gpt-5.3-codex
+  effective_from: 2026-11-28
+  micro_usd_per_mtok:
+    input: 1750000
+    output: 14000000
+    cache_read: 175000
 
 # Vertex prices must be explicit. Use a provider name or the kind vertex,
 # and the exact model ID of the target. Do not reuse direct API prices.

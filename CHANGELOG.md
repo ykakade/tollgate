@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
 - The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
 - An opt-in model downgrade for each tenant. When the spend of a budget reaches `downgrade.at_ratio` of its limit, or a hard budget has no money for the requested model, Tollgate sends the request to the cheaper route model in `downgrade.models` instead of status 402. The response has the `x-tollgate-downgraded-to` header. The access log, the usage event and the span have `downgraded_to`, Tollgate writes a `budget downgrade` warning, and `tollgate_budget_downgrades_total` counts the requests. See [ADR 0035](docs/adr/0035-budget-downgrade.md).
+- Support for the OpenAI Responses API at `POST /v1/responses`, with and without streaming, so that Codex CLI can use Tollgate. An `openai` route serves both `/v1/chat/completions` and `/v1/responses`. Responses requests have usage meters, budget reservations with `max_output_tokens`, stream budget cutoffs, `response.failed` error events, usage events, metrics, traces, redaction, and session IDs from `prompt_cache_key`. See ADR 0036.
+- OpenAI prices for `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini` and `gpt-5.3-codex` in `pricing.yaml`.
+- The Codex CLI example in `examples/codex-cli`, with a Tollgate configuration and a Codex CLI `config.toml`.
+- Responses API replies in the fake provider, golden streams for the Responses API, and OpenAI SDK tests for the Responses API through Tollgate.
 
 ### Changed
 

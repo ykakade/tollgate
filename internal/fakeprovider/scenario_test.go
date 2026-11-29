@@ -73,6 +73,7 @@ func TestScenarioStatus(t *testing.T) {
 		{"/v1/messages", anthropicBody, "status:500", 500, "", `"type":"api_error"`},
 		{"/v1/chat/completions", openaiBody, "status:503", 503, "", `"type":"server_error"`},
 		{"/v1/chat/completions", openaiBody, "status:429", 429, "", `"type":"rate_limit_exceeded"`},
+		{"/v1/responses", responsesBody, "status:500", 500, "", `"type":"server_error"`},
 		{"/v1/messages", anthropicBody, "nonsense", 400, "", `is not known`},
 	} {
 		resp, body, err := postScenario(t.Context(), t, srv, tt.path, tt.body, tt.sc)
@@ -158,6 +159,21 @@ func TestScenarioNoUsage(t *testing.T) {
 		}
 		if strings.Contains(string(body), `"usage"`) || strings.Contains(string(body), "_tokens") {
 			t.Errorf("%s %s: body has usage:\n%s", tt.path, tt.body, body)
+		}
+	}
+}
+
+// TestScenarioNoUsageResponses checks the Responses API, which sends
+// "usage":null instead of no usage field.
+func TestScenarioNoUsageResponses(t *testing.T) {
+	srv := newTestServer(t)
+	for _, body := range []string{responsesBody, withField(responsesBody, `"stream":true`)} {
+		_, got, err := postScenario(t.Context(), t, srv, "/v1/responses", body, "no-usage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(got), "_tokens") || !strings.Contains(string(got), `"usage":null`) {
+			t.Errorf("%s: body has usage:\n%s", body, got)
 		}
 	}
 }

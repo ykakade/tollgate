@@ -33,6 +33,20 @@ func TestEmbeddedTableIsValid(t *testing.T) {
 			t.Errorf("the embedded table has no entry for %s", m)
 		}
 	}
+	for _, m := range []string{"gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"} {
+		if !tab.Has("openai", "openai", m) {
+			t.Errorf("the embedded table has no entry for %s", m)
+		}
+	}
+	// A GPT-5.5 request with 300,000 prompt tokens uses the long context
+	// prices: 10 USD for each million input tokens.
+	e := tab.Find("openai", "openai", "gpt-5.5", date("2026-11-28"))
+	if got := e.Cost(provider.Usage{InputTokens: 300_000}); got != 3_000_000 {
+		t.Errorf("gpt-5.5 cost of 300,000 input tokens = %d micro-USD, want 3000000", got)
+	}
+	if got := e.Cost(provider.Usage{InputTokens: 100_000, CacheReadTokens: 100_000, OutputTokens: 10_000}); got != 500_000+50_000+300_000 {
+		t.Errorf("gpt-5.5 cost = %d micro-USD, want 850000", got)
+	}
 }
 
 const table = `

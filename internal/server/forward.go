@@ -60,7 +60,9 @@ type flow struct {
 
 func (f *flow) body(i int) ([]byte, error) {
 	if f.bodies[i] == nil {
-		includeUsage := f.ep.api == config.APIOpenAI && f.ep.metered && f.pre.Stream
+		// The Responses API always sends the usage in its last event, and
+		// it refuses stream_options.include_usage.
+		includeUsage := f.ep.api == config.APIOpenAI && !f.ep.responses && f.ep.metered && f.pre.Stream
 		b, err := f.list.targets[i].body(f.pre, includeUsage)
 		if err != nil {
 			return nil, err
@@ -158,7 +160,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	streaming := isStream && ok2xx
 	var meter provider.Meter
 	if f.ep.metered && ok2xx {
-		meter = newMeter(f.ep.api, isStream)
+		meter = newMeter(f.ep, isStream)
 		if rm, ok := meter.(runningMeter); ok && streaming && f.cut != nil && i < len(f.prices) {
 			if price := f.prices[i]; price != nil {
 				rm.TrackOutput()
@@ -181,7 +183,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	var held *unmaskBody
 	if x.mapping.Len() > 0 && ok2xx {
 		if isStream {
-			out = &unmaskStream{responseStartWriter: dst, u: x.mapping.NewStreamUnmasker(dst, redactFormat(f.ep.api))}
+			out = &unmaskStream{responseStartWriter: dst, u: x.mapping.NewStreamUnmasker(dst, redactFormat(f.ep))}
 		} else {
 			held = &unmaskBody{responseStartWriter: dst, limit: unmaskBodyLimit}
 			out = held

@@ -1,0 +1,47 @@
+# Tollgate configuration for Codex CLI.
+# See README.md in this directory.
+version: 1
+
+server:
+  listen: "127.0.0.1:8080"
+
+providers:
+  openai:
+    kind: openai
+    api_key: env:OPENAI_API_KEY
+
+# Codex CLI sends the OpenAI Responses API to /v1/responses. An openai route
+# serves it. Add a route for each model that your Codex CLI uses. The price
+# table in the binary has prices for these models.
+#
+# A reasoning model can send no data for a long time while it thinks, so
+# these routes have a longer idle timeout than the default of 60s.
+routes:
+  - model: gpt-5.5
+    api: openai
+    targets:
+      - provider: openai
+    timeouts: {idle: 5m, total: 30m}
+  - model: gpt-5.4
+    api: openai
+    targets:
+      - provider: openai
+    timeouts: {idle: 5m, total: 30m}
+  - model: gpt-5.3-codex
+    api: openai
+    targets:
+      - provider: openai
+    timeouts: {idle: 5m, total: 30m}
+
+tenants:
+  - id: personal
+    # Run "tollgate keys create -id codex" and paste its lines here.
+    keys: []
+    models: [gpt-5.5, gpt-5.4, gpt-5.3-codex]
+    # Tollgate refuses requests when the spend of the month or of one
+    # session gets to the limit. Change the limits to your needs.
+    budgets:
+      - window: month
+        limit_usd: 50
+      - window: session
+        limit_usd: 5

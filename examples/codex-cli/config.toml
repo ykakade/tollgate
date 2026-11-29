@@ -1,0 +1,16 @@
+# Codex CLI configuration that sends all requests through Tollgate.
+# Put these lines in ~/.codex/config.toml. See README.md in this directory.
+model = "gpt-5.5"
+model_provider = "tollgate"
+
+[model_providers.tollgate]
+name = "Tollgate"
+# Codex CLI adds /responses to this URL.
+base_url = "http://127.0.0.1:8080/v1"
+# The environment variable that holds the Tollgate key. Codex CLI sends it
+# as a bearer token.
+env_key = "TOLLGATE_API_KEY"
+wire_api = "responses"
+# Optional: one session ID for all requests from this shell. Without it,
+# Tollgate gives each Codex CLI conversation its own session.
+# env_http_headers = { "x-tollgate-session" = "TOLLGATE_SESSION" }
