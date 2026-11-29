@@ -178,3 +178,73 @@ func TestRunawayIgnoresCountTokens(t *testing.T) {
 		t.Errorf("count_tokens: status %d, body %s", resp.StatusCode, body)
 	}
 }
+
+// responsesLoopBody returns a Responses API body of an agent, such as Codex
+// CLI, that ran the same failing test command in each of its last n tool
+// turns. The extra items go at the end.
+func responsesLoopBody(n int, extra ...string) string {
+	items := []string{`{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix the failing test."}]}`}
+	for i := range n {
+		id := fmt.Sprintf("call_%d", i)
+		out := fmt.Sprintf(`"Exit code: 1\nWall time: 0.%d seconds\nOutput:\n--- FAIL: TestX (0.0%ds)"`, i, i)
+		items = append(items,
+			`{"type":"reasoning","id":"rs_`+id+`","summary":[]}`,
+			`{"type":"function_call","call_id":"`+id+`","name":"shell","arguments":"{\"command\":[\"go\",\"test\",\"./...\"]}"}`,
+			`{"type":"function_call_output","call_id":"`+id+`","output":`+out+`}`)
+	}
+	items = append(items, extra...)
+	return `{"model":"gpt-test","max_output_tokens":10,"stream":false,"prompt_cache_key":"conv-1","input":[` + strings.Join(items, ",") + `]}`
+}
+
+func TestRunawayResponses(t *testing.T) {
+	var calls atomic.Int64
+	e := newEnv(t, counting(&calls, fixed(nil, 200, "application/json", `{"id":"resp_1","object":"response","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":2}}`)), setup{
+		top: "runaway: {repeats: 3, turns: 6}",
+	})
+	if resp, body := e.post("/v1/responses", responsesLoopBody(2)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("2 repeats: status %d, body %s", resp.StatusCode, body)
+	}
+	resp, body := e.post("/v1/responses", responsesLoopBody(3))
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `"code":"runaway_detected"`) || !strings.Contains(body, `The tool \"shell\" failed with the same input and the same result in 3 of the last 3 tool turns.`) {
+		t.Errorf("3 repeats: status %d, body %s", resp.StatusCode, body)
+	}
+	// The same request is refused again, and a changed request with a new
+	// message from a person continues.
+	if resp, _ := e.post("/v1/responses", responsesLoopBody(3)); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("same request: status %d, want 422", resp.StatusCode)
+	}
+	changed := responsesLoopBody(3, `{"type":"message","role":"user","content":[{"type":"input_text","text":"Run only TestX."}]}`)
+	if resp, body := e.post("/v1/responses", changed); resp.StatusCode != http.StatusOK {
+		t.Errorf("changed request: status %d, body %s", resp.StatusCode, body)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("upstream calls = %d, want 2", calls.Load())
+	}
+}
+
+// TestRunawayOpenAIProgress checks that Chat Completions tool results
+// without an error, and a poll with a changing result, do not trip the
+// detection (ADR 0040).
+func TestRunawayOpenAIProgress(t *testing.T) {
+	e := newEnv(t, fixed(nil, 200, "application/json", `{"id":"c","object":"chat.completion","choices":[]}`), setup{
+		top: "runaway: {repeats: 3, turns: 6}",
+	})
+	poll := func(outs ...string) string {
+		msgs := []string{`{"role":"user","content":"Wait for the build."}`}
+		for i, out := range outs {
+			id := fmt.Sprintf("call_%d", i)
+			msgs = append(msgs,
+				`{"role":"assistant","content":null,"tool_calls":[{"id":"`+id+`","type":"function","function":{"name":"run","arguments":"{\"cmd\":\"gh run view\"}"}}]}`,
+				`{"role":"tool","tool_call_id":"`+id+`","content":"`+out+`"}`)
+		}
+		return `{"model":"gpt-test","max_tokens":10,"messages":[` + strings.Join(msgs, ",") + `]}`
+	}
+	for name, body := range map[string]string{
+		"same successful result": poll("build queued", "build queued", "build queued", "build queued"),
+		"changing progress":      poll("build 37% done", "build 52% done", "build 82% done", "build 97% done"),
+	} {
+		if resp, got := e.post("/v1/chat/completions", body); resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d, body %s", name, resp.StatusCode, got)
+		}
+	}
+}

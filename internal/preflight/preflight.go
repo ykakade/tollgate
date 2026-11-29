@@ -61,6 +61,9 @@ type Request struct {
 	// messageSpans holds one span for each element of the messages array.
 	// It is empty if messages is not an array.
 	messageSpans []span
+	// inputSpans holds one span for each element of the input array of a
+	// Responses API body. It is empty if input is not an array.
+	inputSpans []span
 	// instructions and input are the values of the instructions and input
 	// members of a Responses API body, or zero.
 	instructions, input span
@@ -118,10 +121,16 @@ func Decode(body []byte) (*Request, error) {
 				maxOutput = n
 			}
 		case "messages":
-			if err := r.readMessages(dec); err != nil {
+			var err error
+			if r.messages, r.messageSpans, err = readList(dec); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
 			}
-		case "model", "stream", "stream_options", "system", "instructions", "input", "prompt_cache_key":
+		case "input":
+			var err error
+			if r.input, r.inputSpans, err = readList(dec); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
+			}
+		case "model", "stream", "stream_options", "system", "instructions", "prompt_cache_key":
 			v, err := dec.ReadValue()
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
@@ -159,8 +168,6 @@ func Decode(body []byte) (*Request, error) {
 				r.system = sp
 			case "instructions":
 				r.instructions = sp
-			case "input":
-				r.input = sp
 			case "prompt_cache_key":
 				if v.Kind() == '"' {
 					if k, err := jsontext.AppendUnquote(nil, v); err == nil {
@@ -195,37 +202,37 @@ func Decode(body []byte) (*Request, error) {
 	return r, nil
 }
 
-// readMessages reads the value of the messages member. If it is an array,
-// it keeps the span of each element, so that MessageCount and Message do
-// not decode the body again.
-func (r *Request) readMessages(dec *jsontext.Decoder) error {
+// readList reads the value of a member that can be an array, such as
+// messages or input. It returns the span of the value and, if it is an
+// array, the span of each element, so that later reads do not decode the
+// body again.
+func readList(dec *jsontext.Decoder) (span, []span, error) {
 	if dec.PeekKind() != '[' {
 		v, err := dec.ReadValue()
 		if err != nil {
-			return err
+			return span{}, nil, err
 		}
 		end := int(dec.InputOffset())
-		r.messages = span{end - len(v), end}
-		return nil
+		return span{end - len(v), end}, nil, nil
 	}
 	if _, err := dec.ReadToken(); err != nil {
-		return err
+		return span{}, nil, err
 	}
 	// The "[" is one byte, so it starts one byte before the offset.
 	start := int(dec.InputOffset()) - 1
+	var elems []span
 	for dec.PeekKind() != ']' {
 		v, err := dec.ReadValue()
 		if err != nil {
-			return err
+			return span{}, nil, err
 		}
 		end := int(dec.InputOffset())
-		r.messageSpans = append(r.messageSpans, span{end - len(v), end})
+		elems = append(elems, span{end - len(v), end})
 	}
 	if _, err := dec.ReadToken(); err != nil {
-		return err
+		return span{}, nil, err
 	}
-	r.messages = span{start, int(dec.InputOffset())}
-	return nil
+	return span{start, int(dec.InputOffset())}, elems, nil
 }
 
 // MessageCount returns the number of elements of the messages array, or 0
@@ -237,6 +244,24 @@ func (r *Request) MessageCount() int { return len(r.messageSpans) }
 func (r *Request) Message(i int) []byte {
 	sp := r.messageSpans[i]
 	return r.body[sp.start:sp.end]
+}
+
+// Items is the input array of a Responses API body. Its methods have the
+// same form as MessageCount and Message.
+type Items struct{ r *Request }
+
+// InputItems returns the elements of the input array of a Responses API
+// body. It has no items if the body has no input array.
+func (r *Request) InputItems() Items { return Items{r} }
+
+// MessageCount returns the number of input items.
+func (it Items) MessageCount() int { return len(it.r.inputSpans) }
+
+// Message returns the raw JSON of input item i. The result is part of the
+// body: do not change it.
+func (it Items) Message(i int) []byte {
+	sp := it.r.inputSpans[i]
+	return it.r.body[sp.start:sp.end]
 }
 
 // PrefixHash returns a hash of the start of the prompt: the system member

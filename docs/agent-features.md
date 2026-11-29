@@ -77,13 +77,19 @@ Two failed tool uses match if all of these are the same:
 
 - The tool name.
 - The input, after JSON canonicalization. The order of the members and white space do not matter.
-- The result. Tollgate masks the digits first, so durations and time stamps do not make two errors different.
+- The result, after masking. For the Anthropic API, Tollgate masks all digits. For the OpenAI APIs, it masks only durations, times, dates, addresses and process IDs, so a changing percentage or count makes two results different.
 
 If the agent changes the code and the error changes, the tool use does not match. That is progress, not a loop.
 For the Anthropic API, a tool use failed if its `tool_result` has `is_error: true`.
-The OpenAI API has no such flag. For OpenAI routes, each tool use with a result counts. Only the same input with the same result matches.
+The OpenAI APIs have no such flag, so Tollgate reads the result ([ADR 0040](adr/0040-runaway-openai.md)):
+
+- A reported exit code decides, for example `Exit code: 1`, `exit status 2` or `"exit_code": 1`. A code other than 0 is a failure, and 0 is a success.
+- Without an exit code, common error output is a failure, for example a line that starts with `error:` or `fatal:`, `--- FAIL`, a Python traceback, `command not found`, or a JSON result with a non-empty `error`.
+
+A tool that succeeds, or a poll whose result changes, is not a runaway agent.
 If the latest assistant message has no tool use, the agent is not in a loop, and Tollgate does not check the request.
-Tollgate does not check OpenAI Responses API requests (`/v1/responses`), for example from Codex CLI. It reads only the messages of the Anthropic Messages and Chat Completions APIs.
+
+Tollgate also checks OpenAI Responses API requests (`/v1/responses`), for example from Codex CLI. It reads the `input` items of the request. A tool turn is a run of model items, such as reasoning items and `function_call`, `custom_tool_call` or `local_shell_call` items, with no user message or tool result between them. The result of a call is the `function_call_output`, `custom_tool_call_output` or `local_shell_call_output` item with the same `call_id`.
 
 In the `hard` mode, Tollgate refuses the request with status 422 and the error type `runaway_detected`, in the error format of the API.
 The provider never sees the request. It reserves no money and uses no rate limit.

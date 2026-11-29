@@ -75,11 +75,12 @@ var (
 //
 // A tool turn is an assistant message with one or more tool uses. For the
 // Anthropic API, a tool use failed if its tool_result has is_error set to
-// true. The OpenAI API has no such flag, so each tool use with a result
-// counts, and only a tool use with the same input and the same result
-// matches. Two failed tool uses match if they have the same tool name, the
-// same input after JSON canonicalization, and the same result after digits
-// are masked.
+// true. The OpenAI API has no such flag, so Failed guesses the failure from
+// the text of the result (ADR 0040). Two failed tool uses match if they
+// have the same tool name, the same input after JSON canonicalization, and
+// the same result after masking: for the Anthropic API each run of digits,
+// for the OpenAI API only durations, times, dates, addresses and process
+// IDs (see maskVolatile).
 //
 // The bool is false if the latest assistant message has no tool use, or if
 // no tool use of the latest tool turn failed.
@@ -220,7 +221,7 @@ func anthropicMessage(raw []byte, results map[string]result) ([]use, messageKind
 	case "user":
 		for _, b := range blocks {
 			if b.Type == "tool_result" && b.ToolUseID != "" {
-				results[b.ToolUseID] = result{text: resultText(b.Content), failed: b.IsError}
+				results[b.ToolUseID] = result{text: maskDigits(resultText(b.Content)), failed: b.IsError}
 			}
 		}
 		return nil, other
@@ -260,7 +261,7 @@ type openaiCall struct {
 }
 
 // openaiMessage reads one message of the OpenAI API. It adds the result of
-// a tool message to results, and returns the repeated tool uses of an
+// a tool message to results, and returns the failed tool uses of an
 // assistant message.
 func openaiMessage(raw []byte, results map[string]result) ([]use, messageKind) {
 	var m openaiMsg
@@ -270,7 +271,7 @@ func openaiMessage(raw []byte, results map[string]result) ([]use, messageKind) {
 	switch m.Role {
 	case "tool":
 		if m.ToolCallID != "" {
-			results[m.ToolCallID] = result{text: resultText(m.Content), failed: true}
+			results[m.ToolCallID] = openaiResult(resultText(m.Content))
 		}
 		return nil, other
 	case "assistant":
@@ -306,21 +307,29 @@ func fingerprint(tool string, input, text []byte) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// resultText returns the text of a tool result with its digits masked: a
-// JSON string, or the text parts of an array of content blocks. Other parts,
-// such as images, add their raw JSON.
+// openaiResult returns the result of an OpenAI tool use with the text raw:
+// the text with its volatile values masked, and a failure if Failed finds
+// one in the text.
+func openaiResult(raw []byte) result {
+	return result{text: maskVolatile(raw), failed: Failed(raw)}
+}
+
+// resultText returns the text of a tool result: a JSON string, or the text
+// parts of an array of content blocks. A text part has the type "text",
+// "input_text" or "output_text". Other parts, such as images, add their raw
+// JSON.
 func resultText(v jsontext.Value) []byte {
 	switch v.Kind() {
 	case '"':
 		s, err := jsontext.AppendUnquote(nil, v)
 		if err != nil {
-			return maskDigits(v)
+			return v
 		}
-		return maskDigits(s)
+		return s
 	case '[':
 		var parts []jsontext.Value
 		if json.Unmarshal(v, &parts) != nil {
-			return maskDigits(v)
+			return v
 		}
 		var out []byte
 		for i, p := range parts {
@@ -331,13 +340,13 @@ func resultText(v jsontext.Value) []byte {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			}
-			if json.Unmarshal(p, &t) == nil && t.Type == "text" {
+			if json.Unmarshal(p, &t) == nil && (t.Type == "text" || t.Type == "input_text" || t.Type == "output_text") {
 				out = append(out, t.Text...)
 			} else {
 				out = append(out, p...)
 			}
 		}
-		return maskDigits(out)
+		return out
 	}
 	return nil
 }

@@ -23,7 +23,7 @@ const (
 )
 
 // checkRunaway stops an agent that repeats the same failed tool use (ADR
-// 0034). It runs before the limit check, so a refused request reserves no
+// 0034 and ADR 0040). It runs before the limit check, so a refused request reserves no
 // money and uses no rate limit. If the request cannot continue, it sends
 // the error response and returns false.
 func (s *Server) checkRunaway(ctx context.Context, x *exchange, ep endpoint, pre *preflight.Request) bool {
@@ -31,12 +31,23 @@ func (s *Server) checkRunaway(ctx context.Context, x *exchange, ep endpoint, pre
 		return true
 	}
 	rc := s.runawayCfg
-	f, ok := runaway.Scan(ep.api, pre, rc.Turns)
+	var msgs runaway.Messages = pre
+	var f runaway.Finding
+	var ok bool
+	if ep.responses {
+		// The conversation of a Responses API request is in its input
+		// items (ADR 0040).
+		items := pre.InputItems()
+		msgs = items
+		f, ok = runaway.ScanResponses(items, rc.Turns)
+	} else {
+		f, ok = runaway.Scan(ep.api, pre, rc.Turns)
+	}
 	if !ok || f.Repeats < rc.Repeats {
 		return true
 	}
 	key := x.identity.TenantID + "\x00" + x.session + "\x00" + f.Key
-	outcome := s.runaway.Check(key, f, pre, s.now())
+	outcome := s.runaway.Check(key, f, msgs, s.now())
 	if outcome == runaway.Trip {
 		s.logger.WarnContext(ctx, "runaway agent detected",
 			"request_id", x.id,

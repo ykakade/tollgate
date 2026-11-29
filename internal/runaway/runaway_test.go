@@ -228,11 +228,17 @@ func TestScanOpenAI(t *testing.T) {
 		t.Fatalf("Scan = %+v, %v; want 4 repeats in 4 turns", f, ok)
 	}
 
-	// A different result is progress, so it does not match.
-	c.tool("run", `{"cmd":"make","dir":"."}`, "ok", false)
+	// A different failure is progress, so it does not match.
+	c.tool("run", `{"cmd":"make","dir":"."}`, "make: *** [test] Error 1", false)
 	f, ok = Scan(config.APIOpenAI, c.msgs, 10)
 	if !ok || f.Repeats != 1 {
-		t.Fatalf("Scan after a new result = %+v, %v; want 1 repeat", f, ok)
+		t.Fatalf("Scan after a new failure = %+v, %v; want 1 repeat", f, ok)
+	}
+
+	// A result without an error is not a failure (ADR 0040).
+	c.tool("run", `{"cmd":"make","dir":"."}`, "ok", false)
+	if f, ok := Scan(config.APIOpenAI, c.msgs, 10); ok {
+		t.Fatalf("Scan after a success = %+v, want no finding", f)
 	}
 
 	c.answer("Done.")
@@ -346,6 +352,10 @@ func FuzzScan(f *testing.F) {
 		f.Add(`{"model":"m","messages":[` + strings.Join(c.msgs, ",") + `]}`)
 	}
 	f.Add(`{"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use"}]}]}`)
+	r := newResponses()
+	r.call("shell", `{"command":["go","test"]}`, "Exit code: 1\nWall time: 0.5 seconds\nOutput:\nFAIL")
+	r.call("shell", `{"command":["go","test"]}`, "Exit code: 1\nWall time: 0.7 seconds\nOutput:\nFAIL")
+	f.Add(`{"model":"m","input":[` + strings.Join(r.items, ",") + `]}`)
 	f.Fuzz(func(t *testing.T, body string) {
 		pre, err := preflight.Decode([]byte(body))
 		if err != nil {
@@ -358,6 +368,11 @@ func FuzzScan(f *testing.F) {
 			}
 			Digest(pre)
 		}
+		items := pre.InputItems()
+		if fd, ok := ScanResponses(items, 10); ok && (fd.Repeats < 1 || fd.Repeats > fd.Turns || fd.Turns > 10 || fd.Position >= items.MessageCount()) {
+			t.Fatalf("ScanResponses = %+v for %q", fd, body)
+		}
+		Digest(items)
 	})
 }
 
@@ -387,11 +402,9 @@ func BenchmarkScan(b *testing.B) {
 	}
 }
 
-// TestScanSkipsResponses checks that a Responses API body has no messages
-// for Scan, so the detection does not refuse a loop in its input items.
-// The detection reads only the messages of the Anthropic and Chat
-// Completions APIs.
-func TestScanSkipsResponses(t *testing.T) {
+// TestScanResponsesPreflight checks that ScanResponses reads the input
+// items that Decode found in a Responses API body.
+func TestScanResponsesPreflight(t *testing.T) {
 	items := []string{`{"role":"user","content":"Fix the failing test."}`}
 	for i := range 6 {
 		id := fmt.Sprintf("call_%d", i)
@@ -404,10 +417,15 @@ func TestScanSkipsResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pre.MessageCount() != 0 {
-		t.Errorf("MessageCount() = %d, want 0", pre.MessageCount())
+	if pre.MessageCount() != 0 || pre.InputItems().MessageCount() != len(items) {
+		t.Errorf("MessageCount() = %d, input items %d; want 0 and %d", pre.MessageCount(), pre.InputItems().MessageCount(), len(items))
 	}
+	// The messages of a Responses body are empty.
 	if f, ok := Scan(config.APIOpenAI, pre, 10); ok {
 		t.Errorf("Scan = %+v, want no finding", f)
+	}
+	f, ok := ScanResponses(pre.InputItems(), 10)
+	if !ok || f.Repeats != 6 || f.Turns != 6 || f.Tool != "shell" || f.Position != len(items)-2 {
+		t.Errorf("ScanResponses = %+v, %v; want 6 repeats in 6 turns at %d", f, ok, len(items)-2)
 	}
 }

@@ -271,7 +271,7 @@ Clients send their native format. Tollgate does not translate between the Anthro
 | `openai` | `api_key` from `env:` or `file:` | The default price table has `gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini`, and `gpt-5.3-codex`. Add your own price entries for other models. |
 | `ollama` | None | Defaults to `http://localhost:11434`. Costs 0 without a price entry. |
 
-Clients send the Tollgate key in `x-api-key` or as a bearer token. The test suite runs the official Anthropic and OpenAI Go SDKs against the gateway, and Claude Code passed the [M1 validation](docs/m1-validation.md). An `openai` route serves both OpenAI endpoints, and runaway agent detection does not check Responses API requests. See [pricing](docs/configuration.md#pricing) and [cloud and local targets](docs/reliability.md#cloud-and-local-targets).
+Clients send the Tollgate key in `x-api-key` or as a bearer token. The test suite runs the official Anthropic and OpenAI Go SDKs against the gateway, and Claude Code passed the [M1 validation](docs/m1-validation.md). An `openai` route serves both OpenAI endpoints, and runaway agent detection checks both, also for Codex CLI. See [pricing](docs/configuration.md#pricing) and [cloud and local targets](docs/reliability.md#cloud-and-local-targets).
 
 ## Observability
 
