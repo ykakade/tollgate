@@ -209,8 +209,9 @@ The [agent features](docs/agent-features.md) and [reliability](docs/reliability.
 - **Byte-exact streams.** Golden tests compare recorded provider streams byte for byte. A client disconnect cancels the upstream request, and a graceful shutdown drains open streams.
 - **Real clients.** Integration tests run the official Anthropic and OpenAI SDKs against the gateway.
 - **Shared state under load.** Cluster tests run three gateway copies on one real Redis. They check the rate limit tolerance and the worst-case budget overspend.
+- **Measured overhead.** A [reproducible benchmark](BENCHMARKS.md) compares Tollgate with the LiteLLM proxy on a mock upstream, with no API spend. It gives the added latency, the throughput, the CPU time, and the memory.
 - **Fuzzing.** Fuzz targets cover the SSE parser, request preflight, configuration loading, redaction, and runaway agent detection.
-- **Decisions on record.** [34 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, runaway agents, cache, and dashboard, with the alternatives that were rejected.
+- **Decisions on record.** [36 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, runaway agents, model downgrades, the Responses API, cache, and dashboard, with the alternatives that were rejected.
 - **Supply chain.** CI runs the race detector, static analysis, `govulncheck`, a link check, and a demo-stack check. Releases have checksums, a keyless cosign signature, and build provenance.
 
 <details>
@@ -240,7 +241,9 @@ Those are general-purpose LLM gateways with many more providers and features. To
 
 <br>
 
-Measure it on your own traffic. Each response has an `x-tollgate-overhead-ms` header, and each log line has `overhead_us`: the time that Tollgate spends before it sends the first upstream request. In the local runs for this README, it was between 0.02 and 0.13 ms. That is an example, not a benchmark. See [observability](docs/observability.md).
+In the [benchmark](BENCHMARKS.md) with a local mock upstream, Tollgate added 0.18 ms to the median request, and the LiteLLM proxy added 5.8 ms. On 4 CPU cores, Tollgate completed 53,674 requests each second, and LiteLLM with 4 workers completed 593. Tollgate used 23 MiB of memory at idle. Run `make bench` to get the numbers for your machine.
+
+To measure your own traffic, read the `x-tollgate-overhead-ms` header of each response, or `overhead_us` in each log line. It is the time that Tollgate spends before it sends the first upstream request. See [observability](docs/observability.md).
 
 </details>
 
@@ -297,6 +300,7 @@ The [documentation site](https://ykakade.github.io/tollgate/) has search and dar
 | [Admin API](docs/admin-api.md) | Dashboard access, endpoints, authentication, and data limits |
 | [Observability](docs/observability.md) | Prometheus, OpenTelemetry, Grafana, and the Docker demo |
 | [Operations](docs/operations.md) | Health checks, logs, shutdown, and deployment |
+| [Benchmarks](BENCHMARKS.md) | Proxy overhead, throughput, and memory, compared with LiteLLM |
 
 ## Contributing
 
