@@ -82,6 +82,7 @@ If the agent changes the code and the error changes, the tool use does not match
 For the Anthropic API, a tool use failed if its `tool_result` has `is_error: true`.
 The OpenAI API has no such flag. For OpenAI routes, each tool use with a result counts. Only the same input with the same result matches.
 If the latest assistant message has no tool use, the agent is not in a loop, and Tollgate does not check the request.
+Tollgate does not check OpenAI Responses API requests (`/v1/responses`), for example from Codex CLI. It reads only the messages of the Anthropic Messages and Chat Completions APIs.
 
 In the `hard` mode, Tollgate refuses the request with status 422 and the error type `runaway_detected`, in the error format of the API.
 The provider never sees the request. It reserves no money and uses no rate limit.

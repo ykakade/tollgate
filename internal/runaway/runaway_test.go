@@ -386,3 +386,28 @@ func BenchmarkScan(b *testing.B) {
 		}
 	}
 }
+
+// TestScanSkipsResponses checks that a Responses API body has no messages
+// for Scan, so the detection does not refuse a loop in its input items.
+// The detection reads only the messages of the Anthropic and Chat
+// Completions APIs.
+func TestScanSkipsResponses(t *testing.T) {
+	items := []string{`{"role":"user","content":"Fix the failing test."}`}
+	for i := range 6 {
+		id := fmt.Sprintf("call_%d", i)
+		items = append(items,
+			`{"type":"function_call","call_id":"`+id+`","name":"shell","arguments":"{\"cmd\":\"go test ./...\"}"}`,
+			`{"type":"function_call_output","call_id":"`+id+`","output":"--- FAIL: TestX"}`)
+	}
+	body := `{"model":"gpt-test","max_output_tokens":10,"input":[` + strings.Join(items, ",") + `]}`
+	pre, err := preflight.Decode([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre.MessageCount() != 0 {
+		t.Errorf("MessageCount() = %d, want 0", pre.MessageCount())
+	}
+	if f, ok := Scan(config.APIOpenAI, pre, 10); ok {
+		t.Errorf("Scan = %+v, want no finding", f)
+	}
+}
