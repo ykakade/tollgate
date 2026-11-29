@@ -462,34 +462,57 @@ func TestRateHeaderPicksTightestLimit(t *testing.T) {
 	}
 }
 
-// TestIncompleteStreamKeepsReservation checks that a stream that stops
-// early costs at least its reservation, because the provider can charge
-// for output that Tollgate did not receive.
-func TestIncompleteStreamKeepsReservation(t *testing.T) {
-	first := "event: message_start\n" +
-		`data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}` + "\n\n"
-	store := limiter.NewMemory()
-	ev := &capture{}
-	e := newEnv(t, stallAfter(first, nil), setup{
-		tenant:   "    budgets: [{window: month, limit_usd: 10}]",
-		prices:   testPrices,
-		now:      fixedNow,
-		store:    store,
-		usage:    ev,
-		timeouts: "{connect: 1s, first_token: 5s, idle: 200ms, total: 10s}",
-	})
+// TestIncompleteStreamCharge checks the charge of a stream that stops
+// early (ADR 0039). After message_start, the input usage is exact, and the
+// provider can charge for output that Tollgate did not receive: the charge
+// is the input usage and at least the reserved output. Before
+// message_start, the charge is at least the reservation.
+func TestIncompleteStreamCharge(t *testing.T) {
+	start := "event: message_start\n" +
+		`data: {"type":"message_start","message":{"usage":{"input_tokens":3,"cache_read_input_tokens":40,"output_tokens":1}}}` + "\n\n"
+	delta := func(text string) string {
+		return "event: content_block_delta\n" +
+			`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + text + `"}}` + "\n\n"
+	}
 	body := `{"model":"claude-test","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	up := strings.Replace(body, "claude-test", "claude-upstream", 1)
-	want := preflight.EstimateInputTokens(len(up)) + 2*10
-	resp, got := e.post("/v1/messages", body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(got, "event: error") {
-		t.Fatalf("status %d, body %s; want a stream that ends with an error event", resp.StatusCode, got)
-	}
-	if spend := store.Value(budget.MonthKey("personal", testNow), testNow); spend != want {
-		t.Errorf("spend = %d, want the reservation %d", spend, want)
-	}
-	if events := waitEvents(t, ev, 1); events[0].CostMicroUSD != want || events[0].InputTokens != 3 {
-		t.Errorf("event = %+v, want cost %d and the received usage", events[0], want)
+	// The test prices: 1 micro-USD for each input token, 0.1 for each
+	// cache read and 2 for each output token. The output reservation is
+	// the max_tokens of 10.
+	reservation := preflight.EstimateInputTokens(len(up)) + 2*10
+	for _, tt := range []struct {
+		name  string
+		first string
+		want  int64
+		// input is the input tokens of the usage event.
+		input int64
+	}{
+		{"after message_start", start, 3 + 4 + 2*10, 3},
+		{"more output than reserved", start + delta(strings.Repeat("abcd", 30)), 3 + 4 + 2*30, 3},
+		{"before message_start", ": ping\n\n", reservation, preflight.EstimateInputTokens(len(up))},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store := limiter.NewMemory()
+			ev := &capture{}
+			e := newEnv(t, stallAfter(tt.first, nil), setup{
+				tenant:   "    budgets: [{window: month, limit_usd: 10}]",
+				prices:   testPrices,
+				now:      fixedNow,
+				store:    store,
+				usage:    ev,
+				timeouts: "{connect: 1s, first_token: 5s, idle: 200ms, total: 10s}",
+			})
+			resp, got := e.post("/v1/messages", body)
+			if resp.StatusCode != http.StatusOK || !strings.Contains(got, "event: error") {
+				t.Fatalf("status %d, body %s; want a stream that ends with an error event", resp.StatusCode, got)
+			}
+			if spend := store.Value(budget.MonthKey("personal", testNow), testNow); spend != tt.want {
+				t.Errorf("spend = %d, want %d", spend, tt.want)
+			}
+			if events := waitEvents(t, ev, 1); events[0].CostMicroUSD != tt.want || events[0].InputTokens != tt.input {
+				t.Errorf("event = %+v, want cost %d and input tokens %d", events[0], tt.want, tt.input)
+			}
+		})
 	}
 }
 
@@ -587,5 +610,38 @@ func TestNoUsageUsesCacheRatio(t *testing.T) {
 	}
 	if want := est.Split(990); last.InputTokens != want.InputTokens || last.CacheReadTokens != want.CacheReadTokens {
 		t.Errorf("event usage: input %d, cache read %d; want %+v", last.InputTokens, last.CacheReadTokens, want)
+	}
+}
+
+// TestIncompleteOpenAIStreamCountsOutput checks that a Chat Completions
+// stream that stops before its usage chunk costs at least the output that
+// Tollgate received, when that is more than the reservation (ADR 0039).
+func TestIncompleteOpenAIStreamCountsOutput(t *testing.T) {
+	chunk := `data: {"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"` + strings.Repeat("abcd", 50) + `"}}]}` + "\n\n"
+	store := limiter.NewMemory()
+	ev := &capture{}
+	e := newEnv(t, stallAfter(chunk, nil), setup{
+		tenant:   "    budgets: [{window: month, limit_usd: 10}]",
+		prices:   testPrices,
+		now:      fixedNow,
+		store:    store,
+		usage:    ev,
+		timeouts: "{connect: 1s, first_token: 5s, idle: 200ms, total: 10s}",
+	})
+	body := `{"model":"gpt-test","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	resp, got := e.post("/v1/chat/completions", body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, body %s", resp.StatusCode, got)
+	}
+	// The upstream body has stream_options.include_usage. The output is
+	// 200 bytes: 50 tokens at 2 micro-USD, more than the reserved 10.
+	upLen := len(body) + len(`"stream_options":{"include_usage":true},`)
+	want := preflight.EstimateInputTokens(upLen) + 2*50
+	events := waitEvents(t, ev, 1)
+	if !events[0].UsageEstimated || events[0].OutputTokens != 50 || events[0].CostMicroUSD != want {
+		t.Errorf("event = %+v, want an estimate with 50 output tokens and cost %d", events[0], want)
+	}
+	if spend := store.Value(budget.MonthKey("personal", testNow), testNow); spend != want {
+		t.Errorf("spend = %d, want %d", spend, want)
 	}
 }

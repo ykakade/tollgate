@@ -139,6 +139,13 @@ type exchange struct {
 	// incomplete is true if the response stopped after its first byte,
 	// so the provider can have used more tokens than the usage shows.
 	incomplete bool
+	// inputExact is true if the provider reported the input usage of the
+	// response, also if the response stopped early. outputSeen is the
+	// estimate of the output tokens of a stream that Tollgate received:
+	// the larger of the reported count and the bytes of the output
+	// deltas (ADR 0039).
+	inputExact bool
+	outputSeen int64
 }
 
 // begin starts the exchange and sets the x-request-id header.

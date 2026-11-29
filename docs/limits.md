@@ -291,7 +291,11 @@ These cases change step 3:
 
 - If the provider sends an error status, or no response, the request costs 0. Tollgate removes the reservation.
 - If the provider sends a successful response with no usage, the cost is the larger of the reservation and the cost of the input estimate, with the cache ratio of the session as cache reads. The usage event has `usage_estimated: true`.
-- If the response stops after its first byte, for example because the client disconnects or the provider fails, the usage is not complete. The provider can charge for output that Tollgate did not receive. The cost is then the larger of the reservation and the cost of the usage that Tollgate received.
+- If the response stops after its first byte, for example because the client disconnects or the provider fails, the usage is not complete. The provider can charge for output that Tollgate did not receive ([ADR 0039](adr/0039-early-stop-charge.md)):
+  - If the provider reported the input usage, the cost is that input, cache read and cache write usage, and the larger of the received output and the reserved output tokens, at the output price. A Messages API stream reports its input usage in its first event, `message_start`, so a Claude Code turn that you stop with Esc costs about its cache reads and its reserved output.
+  - Else the cost is the larger of the reservation and the cost of the input estimate and the received output. The Chat Completions and Responses APIs report usage only at the end of a stream.
+
+  The received output is the larger of the output tokens that the provider reported and an estimate from the text of the output deltas. The usage event keeps the usage that the provider reported, and its cost is the charge.
 
 ### Cache-aware reservations
 

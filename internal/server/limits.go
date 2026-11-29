@@ -283,7 +283,7 @@ func rateHeader(d limiter.Decision) http.Header {
 func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 	var tokens int64
 	if x.usageKnown && x.served >= 0 {
-		x.cost = budget.Charge(a.prices[x.served], x.usage, x.estimated || x.incomplete, a.ests[x.served].At(a.cacheRatio()))
+		x.cost = budget.Charge(a.prices[x.served], x.chargedUsage(), x.report(), a.ests[x.served], a.cacheRatio())
 		tokens = totalTokens(x.usage)
 		if x.prevTarget >= 0 && x.prevTarget != x.served {
 			x.switched = true
@@ -322,6 +322,30 @@ func (s *Server) settle(ctx context.Context, x *exchange, a *admission) {
 		return
 	}
 	s.checkBudgets(ctx, x, a, spend, -1)
+}
+
+// report returns how much of the usage of the response the provider
+// reported (ADR 0039).
+func (x *exchange) report() budget.Report {
+	switch {
+	case !x.estimated && !x.incomplete:
+		return budget.Complete
+	case x.inputExact:
+		return budget.InputOnly
+	default:
+		return budget.Estimated
+	}
+}
+
+// chargedUsage returns the usage for the charge of the request: the usage
+// of the response, and for a response that did not report its full usage,
+// at least the output that Tollgate received.
+func (x *exchange) chargedUsage() provider.Usage {
+	u := x.usage
+	if x.report() != budget.Complete {
+		u.OutputTokens = max(u.OutputTokens, x.outputSeen)
+	}
+	return u
 }
 
 func totalTokens(u provider.Usage) int64 {

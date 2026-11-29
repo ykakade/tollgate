@@ -151,17 +151,47 @@ func TestEstimateAndCharge(t *testing.T) {
 	}
 
 	u := provider.Usage{InputTokens: 10, OutputTokens: 10}
-	if got := Charge(price, u, false, 5000); got != 120 {
+	// The estimate reserves 5,000 micro-USD: 2,000 of input and 3,000 of
+	// output (300 tokens).
+	est := Estimate{InputTokens: 1000, OutputTokens: 300, Cost: 5000}
+	if got := Charge(price, u, Complete, est, 0); got != 120 {
 		t.Errorf("Charge() of reported usage = %d, want 120", got)
 	}
-	if got := Charge(price, u, true, 5000); got != 5000 {
+	if got := Charge(price, u, Estimated, est, 0); got != 5000 {
 		t.Errorf("Charge() of estimated usage = %d, want the reservation 5000", got)
 	}
-	if got := Charge(price, provider.Usage{InputTokens: 10_000}, true, 5000); got != 20000 {
+	if got := Charge(price, provider.Usage{InputTokens: 10_000}, Estimated, est, 0); got != 20000 {
 		t.Errorf("Charge() of a large estimate = %d, want 20000", got)
 	}
-	if got := Charge(nil, u, false, 5000); got != 0 {
+	if got := Charge(nil, u, Complete, est, 0); got != 0 {
 		t.Errorf("Charge() with no price = %d", got)
+	}
+}
+
+func TestChargeInputOnly(t *testing.T) {
+	price := &pricing.Entry{Prices: pricing.Prices{Input: 2_000_000, Output: 10_000_000, CacheRead: 200_000, CacheWrite: 2_500_000}}
+	// A reservation at the full input price: 150,000 input tokens and
+	// 4,096 output tokens.
+	est := NewEstimate(price, 150_000, 32_000, 4096)
+	// The message_start event of a stream that stopped early: the cache
+	// read most of the prompt.
+	u := provider.Usage{InputTokens: 20, CacheReadTokens: 149_900, CacheWriteTokens: 100, OutputTokens: 1}
+	want := price.Cost(provider.Usage{InputTokens: 20, CacheReadTokens: 149_900, CacheWriteTokens: 100, OutputTokens: 4096})
+	if got := Charge(price, u, InputOnly, est, 0); got != want {
+		t.Errorf("Charge() of an early stop = %d, want %d: the exact input and the reserved output", got, want)
+	}
+	if want >= est.Cost/4 {
+		t.Errorf("the charge %d is not much below the reservation %d", want, est.Cost)
+	}
+	// More output than the reservation: the received output.
+	u.OutputTokens = 10_000
+	want = price.Cost(u)
+	if got := Charge(price, u, InputOnly, est, 0); got != want {
+		t.Errorf("Charge() with more output than reserved = %d, want %d", got, want)
+	}
+	// The cache ratio does not change an exact input.
+	if got := Charge(price, u, InputOnly, est, 1000); got != want {
+		t.Errorf("Charge() at ratio 1000 = %d, want %d", got, want)
 	}
 }
 

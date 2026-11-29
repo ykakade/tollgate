@@ -261,18 +261,45 @@ func NewEstimate(price *pricing.Entry, inputTokens, maxTokens, reserveOutput int
 	return e
 }
 
-// Charge returns the cost to settle for a request. If the provider
-// reported the full usage, it is the cost of the usage. If the usage is an
-// estimate or is not complete, it is the larger of that cost and the
-// reservation, because the output of the response is not known. The price
-// can be nil.
-func Charge(price *pricing.Entry, u provider.Usage, notExact bool, reserved int64) int64 {
+// Report says how much of the usage of a response the provider reported.
+type Report int
+
+// The values of Report.
+const (
+	// Complete means that the provider reported the full usage.
+	Complete Report = iota
+	// InputOnly means that the provider reported the input usage, but the
+	// response stopped before the final output usage, for example a
+	// Messages API stream after its message_start event.
+	InputOnly
+	// Estimated means that the provider reported no input usage, so the
+	// input usage is an estimate.
+	Estimated
+)
+
+// Charge returns the cost to settle for a request with the usage u and
+// the estimate est (ADR 0039):
+//
+//   - Complete: the cost of u.
+//   - InputOnly: the cost of the input and cache usage of u, and of the
+//     larger of the output of u and the reserved output, at the output
+//     price. The provider can charge for output that Tollgate did not
+//     receive.
+//   - Estimated: the larger of the cost of u and the reservation of est at
+//     the cache ratio ratio.
+//
+// The price can be nil.
+func Charge(price *pricing.Entry, u provider.Usage, r Report, est Estimate, ratio int64) int64 {
 	if price == nil {
 		return 0
 	}
-	c := price.Cost(u)
-	if notExact {
-		c = max(c, reserved)
+	switch r {
+	case InputOnly:
+		u.OutputTokens = max(u.OutputTokens, est.OutputTokens)
+		return price.Cost(u)
+	case Estimated:
+		return max(price.Cost(u), est.At(ratio))
+	default:
+		return price.Cost(u)
 	}
-	return c
 }

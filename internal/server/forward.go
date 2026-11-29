@@ -171,10 +171,14 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	var meter provider.Meter
 	if f.ep.metered && ok2xx {
 		meter = newMeter(f.ep, isStream)
-		if rm, ok := meter.(runningMeter); ok && streaming && f.cut != nil && i < len(f.prices) {
-			if price := f.prices[i]; price != nil {
-				rm.TrackOutput()
-				meter = &cutoffMeter{runningMeter: rm, price: price, input: f.inputEstimate(len(body)), room: f.cut.room}
+		if rm, ok := meter.(runningMeter); ok && streaming {
+			// The output count of a stream that stops early is part of
+			// its charge (ADR 0039), and of the budget cutoff.
+			rm.TrackOutput()
+			if f.cut != nil && i < len(f.prices) {
+				if price := f.prices[i]; price != nil {
+					meter = &cutoffMeter{runningMeter: rm, price: price, input: f.inputEstimate(len(body)), room: f.cut.room}
+				}
 			}
 		}
 	}
@@ -256,11 +260,17 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 
 	if meter != nil {
 		x.usage, x.usageKnown = meter.Usage()
+		x.inputExact = x.usageKnown
+		if rm, ok := innerMeter(meter).(runningMeter); ok && streaming {
+			ru, _ := rm.Running()
+			x.outputSeen = ru.OutputTokens
+		}
 		if x.cutoff {
 			x.usage, x.usageKnown, x.estimated = cm.usage(), true, true
 		}
 		if !x.usageKnown {
 			x.usage = f.inputEstimate(len(body))
+			x.usage.OutputTokens = x.outputSeen
 			x.usageKnown, x.estimated = true, true
 		}
 		if mm, ok := meter.(modelMeter); ok {

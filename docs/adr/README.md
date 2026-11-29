@@ -45,6 +45,7 @@ Each record has a number, a status, and a date. To change a decision, write a ne
 | [0036](0036-responses-api.md) | Serve the OpenAI Responses API on the openai routes | Accepted |
 | [0037](0037-key-budgets-and-alerts.md) | Give each key optional budgets, and fire spend alerts one time for each window | Accepted |
 | [0038](0038-cache-aware-reservations.md) | Price the input estimate with the cache ratio of the session | Accepted |
+| [0039](0039-early-stop-charge.md) | Charge the exact input of a stream that stops early | Accepted |
 
 ## Template
 
