@@ -2,9 +2,11 @@
 
 This page measures the latency that Tollgate adds to each request. The load generator sends the same mix of Anthropic requests two times: direct to a fake provider, and through Tollgate. The fake provider waits a fixed time before the first token and between tokens, as a real model does. So the difference between the two runs is the overhead of the gateway.
 
-The benchmark needs no API key and costs no money. Run it with `make bench`. You can also point it at another gateway, such as LiteLLM or Portkey. See [benchmark another gateway](#benchmark-another-gateway). The [comparison](comparison.md) puts these numbers next to other gateways.
+The benchmark needs no API key and costs no money. The [comparison](comparison.md) puts these numbers next to other gateways.
 
 ![Tollgate added at most 0.74 ms to the median time to first token](assets/bench.svg)
+
+The benchmark harness was removed. The [last commit with the harness](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench) includes the [run instructions](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/docs/benchmark.md#run-the-benchmark).
 
 ## Summary
 
@@ -38,11 +40,11 @@ In the fixed-rate scenarios, each request has a scheduled start time. The timing
 
 ## Method
 
-[`bench/overhead.sh`](../bench/overhead.sh) starts these processes on one machine:
+[`bench/overhead.sh`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/overhead.sh) starts these processes on one machine:
 
 - **The fake provider.** It is [`cmd/fakeprovider`](../cmd/fakeprovider) with `-first-token-delay 300ms -token-interval 20ms`. Each reply has 6 output tokens, so a request takes about 400 ms.
-- **Tollgate.** It is built from the same commit, with [`bench/tollgate.yaml`](../bench/tollgate.yaml) and the memory store. The configuration has the controls of the Claude Code quick start: key authentication, a month budget and a session budget, a usage event in a JSONL file for each request, and an access log line for each request. Runaway agent detection is on, as by default.
-- **The load generator.** It is [`bench/loadgen`](../bench/loadgen), a Go program with only the standard library.
+- **Tollgate.** It is built from the same commit, with [`bench/tollgate.yaml`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/tollgate.yaml) and the memory store. The configuration has the controls of the Claude Code quick start: key authentication, a month budget and a session budget, a usage event in a JSONL file for each request, and an access log line for each request. Runaway agent detection is on, as by default.
+- **The load generator.** It is [`bench/loadgen`](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench/loadgen), a Go program with only the standard library.
 
 Each request is one of four kinds. The weights are those of a coding agent: most requests are streamed, and half have a large context.
 
@@ -131,118 +133,4 @@ Most of the CPU time is for the requests with a 100 KiB body. Tollgate reads the
 - **Anthropic API only.** The mix has no OpenAI requests and no tool use.
 - **Percentile differences.** The added p99 is the p99 through the gateway minus the p99 direct. It is not the p99 of the added time of each request. The p99 values come from 768 to 20,000 requests, so the p99 of the small scenarios is less certain.
 
-To see the noise floor of your machine, run the benchmark with the fake provider itself as the target: `BENCH_TARGET=http://127.0.0.1:18090 BENCH_TARGET_NAME=noise make bench`. The added values of that run are only noise.
-
-## Run the benchmark
-
-Prerequisites:
-
-- Linux, because the load generator reads `/proc` for the CPU time and the memory
-- Go, the version in [`go.mod`](../go.mod)
-- `curl`, and `taskset` from util-linux if you set the CPU sets
-
-Run:
-
-```sh
-make bench
-```
-
-The script builds Tollgate, the fake provider and the load generator into `bench/.work/bin`. Then it runs each scenario direct and through Tollgate.
-
-Result: the script writes `testdata/bench/results.jsonl`, `testdata/bench/report.md`, `testdata/bench/machine.txt`, and the chart `docs/assets/bench.svg`. If Tollgate does not start, read its log in `bench/.work/logs`.
-
-To keep the processes off each other's CPUs, as in the published run, set the three CPU sets. Run `lscpu -e` to see which CPUs share a physical core.
-
-```sh
-PROXY_CPUS=0,2,4,6 UPSTREAM_CPUS=8-13 LOADGEN_CPUS=14-19 make bench
-```
-
-### Options
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `BENCH_SCENARIOS` | `c16 c128 r200 r1000` | The scenarios. `cN` keeps N requests in flight. `rN` sends N requests each second. |
-| `BENCH_DURATION` | `20s` | The measurement time of each scenario. |
-| `BENCH_WARMUP` | `3s` | The warmup time of each scenario. |
-| `BENCH_MIX` | `stream-small:4,stream-large:4,small:1,large:1` | The request kinds and their weights. |
-| `BENCH_LARGE_BODY_BYTES` | `102400` | The system prompt size of the large kinds. |
-| `BENCH_FIRST_TOKEN_DELAY` | `300ms` | The fake provider wait before the first token. |
-| `BENCH_TOKEN_INTERVAL` | `20ms` | The fake provider wait between two tokens. |
-| `BENCH_MAX_IN_FLIGHT` | `1024` | The most requests in flight in the `rN` scenarios. A request that cannot start on time counts as an error. |
-| `BENCH_MODEL` | `claude-sonnet-5-5` | The model name in each request. |
-| `BENCH_REDIS_URL` | none | A Redis URL. If set, the script also runs Tollgate with the Redis store as `tollgate-redis`. |
-| `PROXY_CPUS`, `UPSTREAM_CPUS`, `LOADGEN_CPUS` | none | The CPU sets, in `taskset -c` format. Empty means no pinning. |
-| `UPSTREAM_PORT` | `18090` | The port of the fake provider. |
-| `BENCH_RESULTS` | `testdata/bench` | The directory of the results. |
-| `BENCH_CHART` | `docs/assets/bench.svg` | The chart file. |
-
-## Benchmark another gateway
-
-Set `BENCH_TARGET` to the base URL of a gateway that you started yourself. The script then does not start Tollgate. It starts the fake provider on `127.0.0.1:18090`, runs the scenarios direct, then runs them through your gateway.
-
-Configure the gateway to send the model `claude-sonnet-5-5` on the Anthropic Messages API (`POST /v1/messages`) to `http://127.0.0.1:18090`. The fake provider accepts any API key.
-
-| Variable | Description |
-| --- | --- |
-| `BENCH_TARGET` | The base URL of the gateway, for example `http://127.0.0.1:4000`. |
-| `BENCH_TARGET_NAME` | The name in the results. The default is `gateway`. |
-| `BENCH_TARGET_KEY` | The API key that the load generator sends in `x-api-key`. |
-| `BENCH_TARGET_PID` | The PID of the gateway. If set, the results have the CPU and memory of its process tree. |
-| `BENCH_TARGET_HEADERS` | Extra request headers, separated by `;`, for example `x-portkey-provider: anthropic`. |
-
-With `BENCH_TARGET`, the results go to `bench/.work/results-<name>`, so the published Tollgate results stay as they are.
-
-### LiteLLM
-
-This is a LiteLLM proxy configuration for the same fake provider. Tollgate does not install LiteLLM. Install it as its documentation tells you, for example in a virtual environment.
-
-```yaml
-# litellm.yaml
-model_list:
-  - model_name: claude-sonnet-5-5
-    litellm_params:
-      model: anthropic/claude-sonnet-5-5
-      api_base: http://127.0.0.1:18090
-      api_key: mock
-
-general_settings:
-  master_key: sk-bench
-  disable_error_logs: true
-
-litellm_settings:
-  telemetry: false
-  set_verbose: false
-```
-
-1. Start the LiteLLM proxy with the production settings of its guide:
-
-   ```sh
-   LITELLM_MODE=PRODUCTION LITELLM_LOG=ERROR LITELLM_LOCAL_MODEL_COST_MAP=True \
-     litellm --config litellm.yaml --host 127.0.0.1 --port 4000 &
-   LITELLM_PID=$!
-   ```
-
-2. Run the benchmark against it:
-
-   ```sh
-   BENCH_TARGET=http://127.0.0.1:4000 BENCH_TARGET_NAME=litellm \
-     BENCH_TARGET_KEY=sk-bench BENCH_TARGET_PID=$LITELLM_PID make bench
-   ```
-
-3. Read `bench/.work/results-litellm/report.md` and the chart `bench/.work/results-litellm/bench.svg`.
-
-The script waits up to 60 s for the gateway after the direct runs. LiteLLM does not need the fake provider to start.
-
-[`BENCHMARKS.md`](../BENCHMARKS.md) has a separate comparison of Tollgate and LiteLLM. That one uses a fake provider with no delay, to measure the raw throughput and CPU time. Run it with `make bench-litellm`.
-
-### Portkey and other gateways
-
-Start the gateway, and route `claude-sonnet-5-5` to `http://127.0.0.1:18090`. If the gateway reads its routing from request headers, set `BENCH_TARGET_HEADERS`. For example, the open-source Portkey gateway can take the provider and the upstream host as headers. Check the header names in the Portkey documentation of your version:
-
-```sh
-BENCH_TARGET=http://127.0.0.1:8787 BENCH_TARGET_NAME=portkey \
-  BENCH_TARGET_HEADERS="x-portkey-provider: anthropic;x-portkey-custom-host: http://127.0.0.1:18090/v1" \
-  make bench
-```
-
-Tollgate has not tested this Portkey command. The Portkey documentation says that the gateway blocks custom hosts on `localhost`, `127.0.0.1` and private addresses by default, and it describes the `TRUSTED_CUSTOM_HOSTS` allowlist only for enterprise deployments ([custom hosts](https://portkey.ai/docs/product/ai-gateway/custom-hosts)). So the open-source gateway can refuse the fake provider. If the gateway does not answer with status 200, the script stops after 60 s. Send one request with `curl` to see the error.
+The archived harness can use the fake provider as the target to measure the noise floor.

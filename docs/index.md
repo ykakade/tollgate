@@ -48,12 +48,6 @@ features:
 
 <div class="home-section vp-doc">
 
-## See it work
-
-<video class="demo-video" src="./assets/tollgate.mp4" poster="./assets/video-poster.png" aria-label="Tollgate feature tour" controls muted playsinline preload="none"></video>
-
-The 81-second tour explains request controls, failover, circuit breakers, budgets, sessions, traces, and the dashboard. Animated examples use Tollgate behavior and local fake-provider output. Screenshots use synthetic data. See [how the video is made](video/).
-
 ## Start in one command
 
 For a local dashboard with synthetic traffic and no API key, run:

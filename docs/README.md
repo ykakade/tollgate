@@ -23,7 +23,6 @@ Tollgate controls cost, rate limits, and provider failover for coding agents. Th
 - [Glossary](glossary.md): terms used by the guides.
 - [Validation](m1-validation.md): acceptance checks and known limits.
 - [Terminal demo](demo/README.md): reproduce the failover recording.
-- [Feature video](video/README.md): scenes, exports, and media reproduction.
 - [Changelog](../CHANGELOG.md): release history.
 - [Releasing](releasing.md): the release workflow, and the setup for the Homebrew tap and the container registry.
 

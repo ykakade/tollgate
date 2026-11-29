@@ -66,7 +66,7 @@ The other gateways do more: many more providers, hosted plans, and more enterpri
 | **CPU and memory at 1,000 req/s** | **1.3 cores, 166 MiB** | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
 | **Added latency p50, no-delay upstream** | **0.18 ms** | **5.83 ms** | Not measured yet | Not measured yet | Not measured yet |
 
-The speed rows come from the [gateway overhead benchmark](docs/benchmark.md) and the [proxy benchmark](BENCHMARKS.md), on one machine over loopback, with a fake provider. The TTFT rows use a fake provider that sends the first token after 300 ms. Run `make bench` to measure your machine. Each response also has an `x-tollgate-overhead-ms` header, so you can measure the overhead on your own traffic.
+The speed rows come from the [gateway overhead benchmark](docs/benchmark.md) and the [proxy benchmark](BENCHMARKS.md), on one machine over loopback, with a fake provider. The TTFT rows use a fake provider that sends the first token after 300 ms. The reports link to the archived benchmark harness. Each response also has an `x-tollgate-overhead-ms` header, so you can measure the overhead on your own traffic.
 
 ## Quick start
 

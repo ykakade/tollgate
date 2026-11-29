@@ -51,5 +51,5 @@ text{font-size:12px}.title{font-size:16px;font-weight:600}.num{font-variant-nume
 <text class="t1 num" x="216.7" y="309">+0.55 ms</text>
 <text class="t2 num" x="520.2" y="329">+3.31 ms</text>
 <text class="t3" x="20" y="390">Fake provider, first token after 300ms, then one token each 20ms. Direct TTFT p50 301 ms. One machine, loopback network.</text>
-<text class="t3" x="20" y="406">Source: testdata/bench/results.jsonl, made by make bench. See docs/benchmark.md.</text>
+<text class="t3" x="20" y="406">Source: testdata/bench/results.jsonl. See docs/benchmark.md for the archived harness.</text>
 </svg>

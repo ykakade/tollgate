@@ -1,3 +1,0 @@
-# The LiteLLM version of the benchmark. bench/run.sh installs the locked
-# versions in requirements.txt. See BENCHMARKS.md to change the version.
-litellm[proxy]==1.109.1

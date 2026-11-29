@@ -43,42 +43,7 @@ All the numbers below come from the benchmarks of this repository, on the same m
 
 The Bifrost documentation publishes its own numbers: 59 µs of added latency on an AWS t3.medium and 11 µs on a t3.xlarge, at 5,000 requests each second, on its own setup [B10]. That number is not measured with this harness.
 
-### Measure the other gateways
-
-The commands below use the `BENCH_TARGET` option of `make bench`. Each run writes `bench/.work/results-<name>/report.md` and a chart. See [benchmark another gateway](benchmark.md#benchmark-another-gateway) for all the options. These gateways were not installed or run for this page.
-
-**LiteLLM.** Install LiteLLM in a virtual environment, for example with `uv venv` and `uv pip install 'litellm[proxy]'`. Use the `litellm.yaml` of [benchmark.md](benchmark.md#litellm), then run:
-
-```sh
-LITELLM_MODE=PRODUCTION LITELLM_LOG=ERROR LITELLM_LOCAL_MODEL_COST_MAP=True \
-  litellm --config litellm.yaml --host 127.0.0.1 --port 4000 &
-BENCH_TARGET=http://127.0.0.1:4000 BENCH_TARGET_NAME=litellm \
-  BENCH_TARGET_KEY=sk-bench BENCH_TARGET_PID=$! make bench
-```
-
-**Bifrost.** The local clone did not build from the Go module cache. These modules were not in the cache: `go.uber.org/automaxprocs`, `github.com/fasthttp/router`, `github.com/pion/webrtc/v4`, `github.com/pion/rtcp`, `github.com/ProtonMail/go-crypto`, `github.com/kevinburke/ssh_config` and `github.com/skeema/knownhosts`. The build also needs the web UI, which needs npm. With network access, run `make build` in the Bifrost clone, or use `npx -y @maximhq/bifrost`. Then give Bifrost this `config.json` in its app directory, so that the `anthropic` provider uses the fake provider:
-
-```json
-{
-  "providers": {
-    "anthropic": {
-      "keys": [{"name": "fake", "value": "mock", "models": ["*"], "weight": 1.0}],
-      "network_config": {"base_url": "http://127.0.0.1:18090"}
-    }
-  }
-}
-```
-
-```sh
-npx -y @maximhq/bifrost -app-dir ./bifrost-bench &
-BENCH_TARGET=http://127.0.0.1:8080/anthropic BENCH_TARGET_NAME=bifrost make bench
-```
-
-The load generator adds `/v1/messages` to the base URL, so the requests go to the Anthropic route of Bifrost. This configuration is not tested. If Bifrost needs the model as `anthropic/claude-sonnet-5-5`, set `BENCH_MODEL=anthropic/claude-sonnet-5-5`. `BENCH_MODEL` also changes the model name of the direct run, and the fake provider accepts any model name.
-
-**Portkey.** See [Portkey and other gateways](benchmark.md#portkey-and-other-gateways). The open-source gateway blocks custom hosts on `localhost` and private addresses by default [P7], so it can refuse the fake provider at `127.0.0.1`.
-
-**Kong.** The advanced AI plugins need an Enterprise license. Configure the `ai-proxy` plugin with `llm_format: anthropic` and the fake provider as the upstream, then set `BENCH_TARGET` to the Kong route.
+The archived comparison records [how to configure the other gateways](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/docs/comparison.md#measure-the-other-gateways).
 
 ## Sources
 

@@ -1,4 +1,4 @@
-import {copyFileSync, mkdirSync, readdirSync, readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {dirname, join, posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {defineConfig, type DefaultTheme} from 'vitepress';
@@ -25,20 +25,11 @@ export default defineConfig({
   lang: 'en-US',
   cleanUrls: true,
   lastUpdated: true,
-  // Markdown download links retain their source names. Video and image
-  // embeds are bundled separately by Vite with hashed names.
-  buildEnd({outDir}) {
-    mkdirSync(join(outDir, 'assets'), {recursive: true});
-    for (const file of ['tollgate.mp4', 'tollgate.webp']) {
-      copyFileSync(join(docsDir, 'assets', file), join(outDir, 'assets', file));
-    }
-  },
-  srcExclude: ['**/node_modules/**', 'video/out/**', 'releases/**', 'README.md'],
+  srcExclude: ['**/node_modules/**', 'releases/**', 'README.md'],
   // The README pages of directories are their index pages on the site.
   rewrites: {
     'adr/README.md': 'adr/index.md',
     'demo/README.md': 'demo/index.md',
-    'video/README.md': 'video/index.md',
   },
   // Addresses such as http://127.0.0.1:9090 are local examples, not links to check.
   ignoreDeadLinks: 'localhostLinks',
@@ -112,7 +103,6 @@ export default defineConfig({
           {text: 'Releasing', link: '/releasing'},
           {text: 'M1 validation', link: '/m1-validation'},
           {text: 'Demo recording', link: '/demo/'},
-          {text: 'Launch video', link: '/video/'},
         ],
       },
       {

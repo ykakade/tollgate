@@ -19,13 +19,6 @@
   --vp-c-bg-elv: #1a1a19;
 }
 
-.demo-video {
-  width: 100%;
-  border-radius: 12px;
-  border: 1px solid var(--vp-c-divider);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
-}
-
 .home-section {
   max-width: 1152px;
   margin: 64px auto 0;

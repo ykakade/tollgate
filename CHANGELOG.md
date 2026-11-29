@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Removed
+
+- The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
@@ -30,8 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A Docker image `ghcr.io/ykakade/tollgate` for Linux on amd64 and arm64, built by the release workflow from the new multi-stage `Dockerfile`. It is distroless, runs as the user 65532, and has a `HEALTHCHECK` on `/healthz`. Each image has a keyless cosign signature, an SBOM and a GitHub build provenance attestation.
 - The `tollgate healthcheck` command. It sends a request to `/healthz` of a running gateway, for images that have no shell and no `curl`.
 - The `make image` and `make image-check` targets, and a CI job that builds the image and checks its health check.
-- A reproducible proxy benchmark that compares Tollgate with the LiteLLM proxy on a local mock upstream, with no API spend. It measures the added latency, the throughput, the CPU time and the memory. Run it with `make bench-litellm`. The method, the machine and the results are in `BENCHMARKS.md`.
-- A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. Run it with `make bench`, or set `BENCH_TARGET` to measure another gateway. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
+- A reproducible proxy benchmark that compares Tollgate with the LiteLLM proxy on a local mock upstream, with no API spend. It measures the added latency, the throughput, the CPU time and the memory. The [archived harness](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench) includes the `bench-litellm` target. The method, the machine and the results are in `BENCHMARKS.md`.
+- A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. The [archived harness](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench) includes the `bench` target and the `BENCH_TARGET` option for other gateways. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
 - The `loadgen` flags `-mix`, `-rate` and `-header`, and the `loadgen chart` command.
 - A comparison of Tollgate with the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, with a source for each claim and the measured speed numbers, in `docs/comparison.md` and the README.
 
@@ -57,8 +61,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The `tollgate demo` command. It starts fake providers in the same process, 7 days of synthetic usage, live agent-like sessions, and the dashboard. It needs no API key, no clone, no Node.js, and no Docker. `make dashboard-demo` now runs it.
 - A searchable VitePress documentation site, a quick start guide, and documentation build and deployment commands.
-- A launch video at the top of the README, made with Remotion from real Tollgate output and dashboard screenshots. The source is in `docs/video`.
-- A README banner, a light and dark "How it works" diagram, and a GitHub social preview image. `npm run readme` in `docs/video` renders them from Remotion stills.
+- A launch video at the top of the README, made with Remotion from real Tollgate output and dashboard screenshots. The [video source](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/docs/video) is in Git history.
+- A README banner, a light and dark "How it works" diagram, and a GitHub social preview image. The [original renderer](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/docs/video) used Remotion stills.
 
 ### Fixed
 

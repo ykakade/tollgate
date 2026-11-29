@@ -135,14 +135,6 @@ web-check: web ## Fail if the committed dashboard assets differ from the source.
 replay: ## Write the sticky routing replay results and chart again.
 	$(GO) test ./internal/server -run '^TestStickyReplay$$' -count=1 -update-replay
 
-.PHONY: bench
-bench: ## Measure the latency and TTFT that Tollgate adds over a slow fake provider. Needs Linux, see docs/benchmark.md.
-	bench/overhead.sh
-
-.PHONY: bench-litellm
-bench-litellm: ## Compare the proxy overhead of Tollgate and LiteLLM on a mock upstream. Needs Linux and uv, see BENCHMARKS.md.
-	bench/run.sh
-
 .PHONY: demo-gif
 demo-gif: build ## Record docs/assets/demo.gif. Needs vhs, ffmpeg, jq, Claude Code and Chrome, see docs/demo.
 	docs/demo/record.sh

@@ -2,6 +2,8 @@
 
 This page compares the proxy overhead of Tollgate and the LiteLLM proxy. It gives the added latency, the throughput, the CPU time, and the memory of each proxy. Both proxies send requests to the same local mock upstream, so the benchmark needs no API key and costs no money.
 
+The benchmark harness was removed. The last commit that included it was [`cf548f8`](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench). Its [run instructions](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/BENCHMARKS.md#run-the-benchmark) are in Git history.
+
 ## Summary
 
 Tollgate added 0.2 ms to the median request. The LiteLLM proxy added 5.8 ms. With 4 CPU cores, Tollgate completed 90 times more requests each second than LiteLLM with 4 workers, and it used 1/93 of the CPU time for each request. At idle, Tollgate used 23 MiB of memory, and one LiteLLM worker used 403 MiB.
@@ -21,7 +23,7 @@ The throughput, CPU and peak memory rows are from the `anthropic-c64` scenario. 
 
 A real provider takes from 300 ms to many seconds for each request. So in real use, 6 ms of added latency is a small part of the total time. The CPU time and the memory are more important: they set the size of the machine that a given request rate needs. Read the [limits of this benchmark](#limits-of-this-benchmark) before you use these numbers.
 
-The [gateway overhead benchmark](docs/benchmark.md) measures the latency and the time to first token that Tollgate adds over a fake provider with realistic delays. Run it with `make bench`.
+The [gateway overhead benchmark](docs/benchmark.md) measures the latency and the time to first token that Tollgate adds over a fake provider with realistic delays.
 
 ## What the benchmark measures
 
@@ -40,10 +42,10 @@ The script `bench/run.sh` starts these processes on one machine:
 - **The mock upstream.** It is the [fake provider](cmd/fakeprovider) of this repository. It speaks the Anthropic Messages API and the OpenAI Chat Completions API, and it returns a fixed 6-token reply with no delay. So all the latency above the `direct` row comes from the proxy.
 - **The proxy.** Each target runs alone, one after the other:
   - `direct`: no proxy. The load generator sends to the mock upstream. This is the baseline.
-  - `tollgate`: Tollgate from this commit, with [`bench/tollgate.yaml`](bench/tollgate.yaml). It has the controls of the Claude Code quick start: key authentication, a hard month budget and a hard session budget, a derived session ID, and one usage event in a JSONL file for each request. It also writes one access log line for each request.
-  - `litellm`: the LiteLLM proxy with [`bench/litellm/config.yaml`](bench/litellm/config.yaml) and 1 worker, the LiteLLM default. It has a master key and no database. It uses the settings of the [LiteLLM production guide](https://docs.litellm.ai/docs/proxy/prod) that apply without a database: `LITELLM_MODE=PRODUCTION`, `LITELLM_LOG=ERROR`, `disable_error_logs`, and uvicorn on uvloop.
+  - `tollgate`: Tollgate from the benchmark run, with [`bench/tollgate.yaml`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/tollgate.yaml). It has the controls of the Claude Code quick start: key authentication, a hard month budget and a hard session budget, a derived session ID, and one usage event in a JSONL file for each request. It also writes one access log line for each request.
+  - `litellm`: the LiteLLM proxy with [`bench/litellm/config.yaml`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/litellm/config.yaml) and 1 worker, the LiteLLM default. It has a master key and no database. It uses the settings of the [LiteLLM production guide](https://docs.litellm.ai/docs/proxy/prod) that apply without a database: `LITELLM_MODE=PRODUCTION`, `LITELLM_LOG=ERROR`, `disable_error_logs`, and uvicorn on uvloop.
   - `litellm-4w`: the same LiteLLM configuration with 4 workers, one for each CPU of the proxy.
-- **The load generator.** It is [`bench/loadgen`](bench/loadgen), a Go program. It keeps a fixed number of requests in flight on keep-alive connections, and it checks the status and the body of each response. It counts a request only if the request starts and ends in the measurement window.
+- **The load generator.** It is [`bench/loadgen`](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench/loadgen), a Go program. It keeps a fixed number of requests in flight on keep-alive connections, and it checks the status and the body of each response. It counts a request only if the request starts and ends in the measurement window.
 
 The script gives each process its own CPUs with `taskset`. Each proxy gets the same 4 physical cores, without their hyper-thread siblings. The mock upstream and the load generator use other cores, so they do not take CPU time from the proxy. Tollgate sets `GOMAXPROCS` from these CPUs. The CPU sets are in the machine details below.
 
@@ -63,7 +65,7 @@ The scenarios with 1 request in flight measure the added latency without queues.
 
 ## Machine
 
-The run of 2026-11-28 used this machine. The script wrote these details to [`bench/results/machine.txt`](bench/results/machine.txt).
+The run of 2026-11-28 used this machine. The script wrote these details to [`bench/results/machine.txt`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/results/machine.txt).
 
 ```text
 date: 2026-11-28T23:05:19Z
@@ -88,13 +90,13 @@ duration: 15s measured after 3s warmup, for each scenario
 ```
 
 The binaries are from commit `c367f67`. At the time of the run, the only uncommitted change was the `CHANGELOG.md` entry of this benchmark, so the code is the same as the commit.
-The results do not include the changes after that commit, for example runaway agent detection, which is now on by default. Run `make bench-litellm` to measure the current code.
+The results do not include the changes after that commit, for example runaway agent detection, which is now on by default.
 
 The machine is a desktop computer. Other processes ran on it during the benchmark, and the CPU governor was `powersave`. Turbo boost was on. The CPU sets keep the proxy off the CPUs of the mock upstream and the load generator, but other processes could use any CPU.
 
 ## Results
 
-These are the results of one run on the machine above. The raw results are in [`bench/results/results.jsonl`](bench/results/results.jsonl), one JSON line for each target and scenario. `go run ./bench/loadgen report -in bench/results/results.jsonl` makes these tables from that file.
+These are the results of one run on the machine above. The raw results are in [`bench/results/results.jsonl`](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/bench/results/results.jsonl), one JSON line for each target and scenario. `go run ./bench/loadgen report -in bench/results/results.jsonl` makes these tables from that file.
 
 The `direct` row of each scenario is the baseline without a proxy. In the load scenarios, the `direct` throughput is the limit of the mock upstream and the load generator on their CPUs. It is not a limit of a proxy. Tollgate used all of its 4 cores in the load scenarios, so its throughput is the limit of Tollgate on 4 cores. LiteLLM with 1 worker used 1 core, because one Python worker runs on one core.
 
@@ -207,52 +209,3 @@ Short delays from other processes and changes of the CPU frequency have the larg
 - LiteLLM has other server options, such as Gunicorn and Granian, and its guide recommends more processes or pods for more traffic. This benchmark uses the default uvicorn server.
 - The tables show one run on a desktop machine with other processes and CPU frequency scaling. See [variation between runs](#variation-between-runs). Compare the targets of one run, and do not compare numbers from different machines.
 - The load generator, the proxy and the mock upstream share one machine and the loopback interface.
-
-## Run the benchmark
-
-Prerequisites:
-
-- Linux, because the load generator reads `/proc` for the CPU time and the memory
-- Go, the version in [`go.mod`](go.mod)
-- [uv](https://docs.astral.sh/uv/), to install LiteLLM
-- `taskset` from util-linux, and `curl`
-- 3 GiB of free memory, and 5 GiB of free disk space for LiteLLM and the Tollgate logs and usage file
-- 20 logical CPUs for the default CPU sets. On a different CPU, set the CPU sets that the next section shows.
-
-1. Stop other processes that use much CPU.
-
-2. Run the benchmark:
-
-   ```sh
-   make bench-litellm
-   ```
-
-   The script builds Tollgate, the fake provider and the load generator. It installs LiteLLM into `bench/.work` from the locked file [`bench/litellm/requirements.txt`](bench/litellm/requirements.txt), and it checks the hash of each package. Then it runs each target and each scenario. A full run takes approximately 10 min.
-
-3. Read the tables in `bench/results/report.md`, and the machine details in `bench/results/machine.txt`.
-
-Result: `bench/results/results.jsonl` has one line for each scenario and target, and one idle memory line for each proxy.
-
-If a target does not start, read its log in `bench/.work/logs`. If the load generator shows errors, the result line has the first error in `first_error`.
-
-### Options
-
-Set these environment variables to change the run:
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `BENCH_TARGETS` | `direct tollgate litellm litellm-4w` | The targets to run. |
-| `BENCH_DURATION` | `15s` | The measurement time of each scenario. |
-| `BENCH_WARMUP` | `3s` | The warmup time of each scenario. |
-| `BENCH_CONCURRENCY` | `64` | The requests in flight of the load scenarios. |
-| `BENCH_LARGE_BODY_BYTES` | `102400` | The system prompt size of `anthropic-100k-c1`. |
-| `LITELLM_WORKERS` | `4` | The LiteLLM workers of `litellm-4w`. |
-| `PROXY_CPUS` | `0,2,4,6` | The CPUs of the proxy, in `taskset -c` format. |
-| `UPSTREAM_CPUS` | `8-13` | The CPUs of the mock upstream. |
-| `LOADGEN_CPUS` | `14-19` | The CPUs of the load generator. |
-| `BENCH_WORK` | `bench/.work` | The work directory, with the binaries, LiteLLM, and the logs. |
-| `BENCH_RESULTS` | `bench/results` | The directory of the results. |
-
-To find the CPUs that share a physical core, run `lscpu -e`. Give the proxy one CPU from each of 4 cores. Do not give the hyper-thread siblings of these CPUs to the other processes.
-
-To use a different LiteLLM version, change [`bench/litellm/requirements.in`](bench/litellm/requirements.in), and make the locked file again with the command at the top of `requirements.txt`.
