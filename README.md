@@ -32,11 +32,11 @@
 
 Coding agents do not spend money like chat apps. One task can send hundreds of large requests and run for an hour while nobody watches the meter. One bad minute at the provider can stop the task.
 
-- **Hard budgets.** Each tenant gets a month budget and a budget for each agent session. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone.
+- **Hard budgets.** Each tenant gets a month budget and a budget for each agent session. Tollgate reserves the estimated cost **before** it sends a request, and refuses with HTTP 402 when the money is gone. Spend alerts at 50%, 80% or any other part of a budget go to the log, to Prometheus, and to a signed webhook.
 - **Runaway agents stopped.** If an agent repeats the same failed tool use, with the same input and the same result, in 5 of its last 10 tool turns, Tollgate refuses the request with HTTP 422 before it costs money. This is on by default. Set `runaway.mode: off` to turn it off.
 - **Failover before the first byte.** When a provider returns `529 Overloaded` or times out, Tollgate tries the next target, such as a second account or Claude on Vertex AI. The agent gets a normal response.
 - **A price on every request.** Each request is priced and tagged with its tenant, key, and session. The dashboard and `tollgate report` show where the money went.
-- **One key for each person or agent.** Each Tollgate key has its own models, rate limits, and budget. The provider keys stay on the gateway.
+- **One key for each person or agent.** Each Tollgate key can have its own month and session budgets, inside the models, rate limits, and budgets of its tenant. The provider keys stay on the gateway.
 
 Clients keep their native API. They change only the base URL and the key.
 
@@ -205,7 +205,8 @@ tollgate serve -config tollgate.yaml
 
 | Capability | What you get |
 | --- | --- |
-| **Budgets** | Month and session budgets for each tenant. A hard budget reserves the estimated cost first, refuses with HTTP 402, and stops a stream near the limit. A soft budget only warns. |
+| **Budgets** | Month and session budgets for each tenant, and optional budgets for each key inside them. A hard budget reserves the estimated cost first, refuses with HTTP 402, and stops a stream near the limit. A soft budget only warns. See [key budgets](docs/limits.md#key-budgets). |
+| **Spend alerts** | For each tenant or key, alerts at the parts of a budget that you choose. Each alert fires one time in each window, also with more than one copy on Redis, and goes to the log, a Prometheus counter, and an optional webhook with an HMAC-SHA256 signature. Gauges show the spend and the limit of each month budget. See [spend alerts](docs/limits.md#spend-alerts). |
 | **Model downgrade** | Opt-in for each tenant. Near a budget limit, Tollgate sends a request to a cheaper route model instead of HTTP 402, and sets `x-tollgate-downgraded-to`. See [model downgrade](docs/limits.md#model-downgrade). |
 | **Runaway agents** | On by default. Tollgate reads the tool turns of the conversation in the request, and refuses an agent that repeats the same failed tool use with HTTP 422 and `runaway_detected`. The `soft` mode only warns. See [runaway agent detection](docs/agent-features.md#runaway-agent-detection). |
 | **Failover** | Up to 10 ordered targets for each route, bounded retries, a retry budget, circuit breakers, and separate connect, first-token, idle, and total timeouts. |
@@ -312,7 +313,7 @@ To report a vulnerability, use [private vulnerability reporting](https://github.
 | **Redis outage** | Tenants with a hard budget get 503 with `retry-after: 5`. Other tenants continue on local rate limits. See [when the limit store fails](docs/limits.md#when-the-limit-store-fails). |
 | **Health checks** | `GET /healthz` for liveness. `tollgate healthcheck` checks it from images that have no shell or `curl`, and the Docker image uses it in its `HEALTHCHECK`. `GET /readyz` for readiness: it returns 503 during a drain. Its body has `"store":"ok"` or `"store":"unavailable"`, and it stays 200 when Redis is down, so alert on that field. |
 | **Shutdown** | On `SIGTERM`, `/readyz` returns 503 and open streams continue for up to `server.drain_timeout`. Give the orchestrator a termination grace period that is longer than `drain_timeout`. |
-| **State in each process** | Circuit breakers, 429 cooldowns, the retry budget, the response cache, the runaway refusal records, and the dashboard history are local to each copy. Redis shares only limits and spend. |
+| **State in each process** | Circuit breakers, 429 cooldowns, the retry budget, the response cache, the runaway refusal records, the alert webhook queue, and the dashboard history are local to each copy. Redis shares only limits, spend, and the spend alert claims. |
 
 Known limits of this version:
 
@@ -345,7 +346,7 @@ The [documentation site](https://ykakade.github.io/tollgate/) has search and dar
 | --- | --- |
 | [Quick start](docs/quickstart.md) | Installation with release archives, Homebrew, Docker, or Go, release verification, a first request, Claude Code, and Codex CLI |
 | [Configuration](docs/configuration.md) | Providers, routes, tenants, keys, pricing, and every YAML field |
-| [Limits and budgets](docs/limits.md) | Rate limits, reservations, model downgrade, Redis behavior, and overspend bounds |
+| [Limits and budgets](docs/limits.md) | Rate limits, reservations, key budgets, spend alerts, model downgrade, Redis behavior, and overspend bounds |
 | [Reliability](docs/reliability.md) | Retry rules, retry budget, circuit breakers, timeouts, Vertex AI, and Ollama |
 | [Agent features](docs/agent-features.md) | Sessions, runaway agent detection, sticky routing, reports, response cache, and redaction |
 | [Admin API](docs/admin-api.md) | The dashboard, endpoints, authentication, and data limits |

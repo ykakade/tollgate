@@ -104,7 +104,7 @@ Tollgate never logs request bodies, response bodies, client keys or provider key
 | `usage_estimated` | `true` if the provider reported no usage. Then `input_tokens` is an estimate from the body size ([ADR 0003](adr/0003-token-estimate.md)). |
 | `cost_micro_usd` | The cost of the request in micro-USD, from the price table. |
 | `session_id` | The value of the `x-tollgate-session` header, if the request has one. |
-| `denied_by` | The limit that refused the request: `rate_limit`, `budget_month`, `budget_session` or `runaway`. |
+| `denied_by` | The limit that refused the request: `rate_limit`, `budget_month`, `budget_session`, `key_budget_month`, `key_budget_session` or `runaway`. |
 | `ttft_ms` | The time from the start of the request to the first byte of the response body. |
 | `duration_ms` | The time of the full request. |
 | `overhead_us` | The time in Tollgate before the upstream request, without the time to read the request body. |
@@ -116,8 +116,12 @@ Tollgate also writes these warnings:
 
 | Message | Meaning |
 | --- | --- |
-| `soft budget exceeded` | A request took a soft budget over its limit. The line has the window, the limit and the spend. |
-| `limit store failed` | A call to Redis failed. The line has the operation: `admit`, `settle` or `ping`. |
+| `soft budget exceeded` | A request took a soft budget over its limit. The line has the key for a key budget, the window, the limit and the spend. |
+| `budget alert` | The spend of a budget reached a ratio of `alerts.at_ratios` for the first time in its window. See [spend alerts](limits.md#spend-alerts). |
+| `alert webhook failed` | Tollgate could not deliver a spend alert to its webhook after all attempts. The line has the alert ID and the error, but not the URL. |
+| `alert webhook dropped` | The webhook queue was full, or the server was stopping, so Tollgate did not send a spend alert to its webhook. |
+| `alert claim failed` | Tollgate could not claim a spend alert in the limit store, so it fired the alert. |
+| `limit store failed` | A call to Redis failed. The line has the operation: `admit`, `settle`, `claim` or `ping`. |
 | `settle failed` | Tollgate cannot replace the reservation of a request with its real cost. The reservation stays until the end of the period. |
 | `upstream attempt failed, trying again` | An upstream failure caused a retry or fallback. The line names the current and next targets. |
 | `circuit breaker changed` | A breaker changed state. The line names the provider, model, region, and old and new states. |

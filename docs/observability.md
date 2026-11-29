@@ -33,7 +33,11 @@ All Tollgate metrics have the prefix `tollgate_`. The Go runtime metrics (`go_*`
 | `tollgate_session_budget_warnings_total` | counter | none | Requests that crossed the configured session warning ratio. |
 | `tollgate_budget_cutoffs_total` | counter | `window` | Streams stopped by a hard budget. |
 | `tollgate_budget_downgrades_total` | counter | `route`, `to`, `window` | Requests that Tollgate sent to a cheaper route because a budget was near its limit. See [model downgrade](limits.md#model-downgrade). |
-| `tollgate_store_errors_total` | counter | `store`, `op` | Failed calls to Redis, by operation: `admit`, `settle` or `ping`. |
+| `tollgate_budget_alerts_total` | counter | `tenant`, `key`, `window`, `threshold` | Spend alerts that the copy fired. `key` is empty for a budget of the tenant. See [spend alerts](limits.md#spend-alerts). |
+| `tollgate_alert_webhooks_total` | counter | `result` | Spend alerts for a webhook, by result: `sent`, `failed` or `dropped`. |
+| `tollgate_budget_spend_micro_usd` | gauge | `tenant`, `key`, `window` | The spend of each month budget, with the open reservations, at the last request that the copy saw. Use `max` across copies. |
+| `tollgate_budget_limit_micro_usd` | gauge | `tenant`, `key`, `window` | The limit of each month budget. |
+| `tollgate_store_errors_total` | counter | `store`, `op` | Failed calls to Redis, by operation: `admit`, `settle`, `claim` or `ping`. |
 
 The label values come from the configuration, so their number stays small:
 
@@ -57,6 +61,10 @@ histogram_quantile(0.95, sum by (le) (rate(tollgate_time_to_first_token_seconds_
 
 # Spend in USD per hour
 sum(rate(tollgate_cost_micro_usd_total[5m])) * 3600 / 1e6
+
+# Month budgets at 80% of the limit or more
+max by (tenant, key) (tollgate_budget_spend_micro_usd)
+  / max by (tenant, key) (tollgate_budget_limit_micro_usd) >= 0.8
 ```
 
 ## Traces

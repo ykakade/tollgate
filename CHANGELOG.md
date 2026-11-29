@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Budgets for each key. Each entry in the `keys` list of a tenant can have its own `budgets`, with the same windows, modes, reservation and settle step as the tenant budgets, in the same store. A request must fit in the budgets of the key and of the tenant. The 402 message names the budget that refused the request, and `denied_by` is `key_budget_month` or `key_budget_session` for a key budget. A configuration without key budgets works as before. See [key budgets](docs/limits.md#key-budgets) and ADR 0037.
+- Spend alerts for each tenant and each key. `alerts.at_ratios` sets the parts of a budget limit, for example `[0.5, 0.8, 1]`. When the spend first reaches one in a window, Tollgate writes a `budget alert` warning, counts it in `tollgate_budget_alerts_total`, and, with `alerts.webhook`, sends a POST with a small JSON body and an HMAC-SHA256 signature in `x-tollgate-signature`. The webhook requests go in the background, with a 5-second timeout, at most 3 attempts and a bounded queue, so they never slow or fail a request. With Redis, each alert fires one time for all copies. See [spend alerts](docs/limits.md#spend-alerts).
+- The `tollgate_budget_spend_micro_usd` and `tollgate_budget_limit_micro_usd` gauges for each month budget of a tenant or a key, and the `tollgate_alert_webhooks_total` counter.
+- The `Claim` call of the limit store, with `SET NX` in Redis, and the `claim` operation of `tollgate_store_errors_total`.
+- Key budgets in the `budgets` list of each key in `/admin/v1/keys`.
 - Runaway agent detection. If the same failed tool use, with the same input and result, is in 5 of the last 10 tool turns of the conversation, Tollgate refuses the request with status 422 and the error type `runaway_detected`. The refused request reserves no money. A changed request, for example a new message from a person, can continue. The `runaway` configuration fields set the mode (`hard`, `soft` or `off`) and the limits. See [agent features](docs/agent-features.md#runaway-agent-detection) and ADR 0034.
 - The `runaway` kind of `tollgate_limit_rejections_total`, the `runaway` value of `denied_by` in the access log, and the `FuzzScan` fuzz target.
 - The `tollgate claude` command. It starts Claude Code with its requests sent through Tollgate, a new session ID for the session budget, and a status line with the money left in the session and month budgets. It reads the Tollgate key from `TOLLGATE_KEY`, and removes the variables that send requests around Tollgate.
@@ -30,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The 402 message of a tenant session budget names the tenant: `The session budget of the tenant "team" is ...`.
+- The README said that each key has its own models, rate limits and budget. Models and rate limits belong to the tenant. The README now says what each key has.
 - Runaway agent detection is on by default in the `hard` mode. To keep the previous behavior, set `runaway.mode: off`.
 - A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
 - A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.

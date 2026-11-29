@@ -40,7 +40,7 @@ API responses use `Cache-Control: no-store`. No endpoint returns key hashes, pro
 | `/admin/v1/sessions` | `from`, `to`, `total` and the most recent `sessions`, with budget projections. |
 | `/admin/v1/sessions/{id}` | One `session` with projection and up to 500 recent `events`. |
 | `/admin/v1/breakers` | Current breaker state for each provider, model and region. |
-| `/admin/v1/keys` | Configured tenants, key IDs, model permissions, budgets, rate limits and current-month key usage. |
+| `/admin/v1/keys` | Configured tenants, key IDs, model permissions, budgets, rate limits and current-month key usage. A key with its own budgets has a `budgets` list, with the month spend of the key from the index. |
 
 Usage and session-list queries accept `tenant`, `session`, `key`, `from` and `to`.
 Times use RFC 3339. The range includes `from` and excludes `to`. The default range is the last 24 hours.

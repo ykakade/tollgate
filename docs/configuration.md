@@ -203,6 +203,7 @@ Tollgate sends spans in the OTLP JSON encoding. The `OTEL_EXPORTER_OTLP_HEADERS`
 | `limits` | mapping | no limits | The rate limits of the tenant. |
 | `budgets` | list | none | The budgets of the tenant. |
 | `downgrade` | mapping | none | The model downgrade of the tenant. See [downgrade](#downgrade). |
+| `alerts` | mapping | none | The spend alerts of the budgets of the tenant. See [alerts](#alerts). |
 
 ### limits
 
@@ -223,7 +224,22 @@ Each budget has a different window. See [budgets](limits.md#budgets).
 | `limit_usd` | amount | none | The largest spend in USD, with at most 6 decimal places, for example `50` or `0.25`. |
 | `mode` | text | `hard` | `hard` refuses requests with status 402 when the budget has no money left. `soft` only writes a warning to the log. |
 
-### downgrade
+### alerts
+
+Spend alerts fire when the spend of a budget first reaches a part of its limit in a window. The alerts of a tenant apply to the budgets of the tenant, and the alerts of a key apply to the budgets of the key. See [spend alerts](limits.md#spend-alerts).
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `at_ratios` | list of numbers | none | The parts of the `limit_usd` of each budget at which an alert fires, for example `[0.5, 0.8, 1]`. Use 1 to 10 different numbers, each more than 0 and not more than 10. A number over 1 is for soft budgets. |
+| `webhook` | mapping | none | The endpoint that receives each alert. Without it, an alert goes only to the log and the metrics. |
+| `webhook.url` | text | none | The http or https URL of the endpoint. Tollgate never writes it to the log. |
+| `webhook.secret` | reference | none | The signing secret, as `env:NAME` or `file:/path`. Tollgate signs each request with HMAC-SHA256 of it. Required with `webhook`. |
+
+These rules apply:
+
+- The owner of the alerts must have one budget or more.
+- A key does not use the alerts or the webhook of its tenant.
+
 
 A downgrade sends a request to a cheaper route model when a budget of the tenant is near its limit. The downgrade is off by default. See [model downgrade](limits.md#model-downgrade).
 
@@ -245,6 +261,8 @@ These rules apply:
 | --- | --- | --- | --- |
 | `id` | text | none | The name of the key, for example the name of a computer. It shows in the logs. |
 | `hash` | text | none | The SHA-256 hash of the key, from `tollgate keys create`. |
+| `budgets` | list | none | The budgets of the key, with the fields of [budgets](#budgets). A request with the key must fit in these budgets and in the budgets of the tenant. See [key budgets](limits.md#key-budgets). |
+| `alerts` | mapping | none | The spend alerts of the budgets of the key, with the fields of [alerts](#alerts). |
 
 To add a key, do these steps:
 
@@ -310,6 +328,13 @@ tenants:
     keys:
       - id: laptop
         hash: sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+      - id: ci
+        hash: sha256:fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9
+        budgets:
+          - window: month
+            limit_usd: 10
+        alerts:
+          at_ratios: [0.8, 1]
     models: [claude-sonnet-5-5, local-coder]
     limits:
       requests_per_minute: 120
@@ -320,7 +345,14 @@ tenants:
       - window: session
         limit_usd: 5
         mode: soft
+    alerts:
+      at_ratios: [0.5, 0.8, 1]
+      webhook:
+        url: https://hooks.example.com/tollgate
+        secret: env:TOLLGATE_ALERT_SECRET
 ```
+
+The key `ci` can spend 10 USD in a month, inside the 50 USD of the tenant. Its alerts go only to the log and the metrics. The alerts of the tenant also go to the webhook.
 
 The `local/qwen2.5-coder` target costs 0 unless the price table has an explicit entry.
 

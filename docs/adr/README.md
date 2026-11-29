@@ -43,6 +43,7 @@ Each record has a number, a status, and a date. To change a decision, write a ne
 | [0034](0034-runaway-agents.md) | Stop agents that repeat a failed tool use, from the conversation in the request | Accepted |
 | [0035](0035-budget-downgrade.md) | Downgrade the model near a budget limit, as an opt-in for each tenant | Accepted |
 | [0036](0036-responses-api.md) | Serve the OpenAI Responses API on the openai routes | Accepted |
+| [0037](0037-key-budgets-and-alerts.md) | Give each key optional budgets, and fire spend alerts one time for each window | Accepted |
 
 ## Template
 

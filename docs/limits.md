@@ -2,7 +2,7 @@
 
 This page tells how Tollgate counts requests, tokens and spend, and how far the counts can go over a limit.
 
-Each tenant has its own limits and budgets. All keys of a tenant share them. See [configuration](configuration.md#limits) for the fields.
+Each tenant has its own limits and budgets. All keys of a tenant share them. A key can also have its own budgets, inside the budgets of its tenant. See [configuration](configuration.md#limits) for the fields.
 
 ## Rate limits
 
@@ -66,10 +66,10 @@ Each copy uses its own clock to find the current minute. Keep the clocks of all 
 
 A budget is the largest spend of a tenant in a window, in USD. Tollgate calculates the cost of each request from the [price table](configuration.md#pricing), in micro-USD ([ADR 0011](adr/0011-money.md)).
 
-| Window | Period | Key |
+| Window | Period | Counter |
 | --- | --- | --- |
-| `month` | The calendar month in UTC | The tenant |
-| `session` | All requests with the same explicit or derived session ID. The spend ends 24 hours after the last request of the session. | The tenant and the session ID |
+| `month` | The calendar month in UTC | The tenant, or the tenant and the key |
+| `session` | All requests with the same explicit or derived session ID. The spend ends 24 hours after the last request of the session. | The tenant and the session ID, or the tenant, the key and the session ID |
 
 Without `x-tollgate-session`, Tollgate derives a session ID from the original prompt prefix by default. Requests without a derivable prefix have no session budget. See [agent features](agent-features.md). A session ID has 1 to 128 visible ASCII characters, with no spaces. For other values, Tollgate sends status 400.
 
@@ -77,6 +77,158 @@ Without `x-tollgate-session`, Tollgate derives a session ID from the original pr
 | --- | --- |
 | `hard` | Tollgate sends status 402 with the error type `budget_exceeded`. The Anthropic and OpenAI SDKs do not send the request again. |
 | `soft` | Tollgate sends the request, and writes a `soft budget exceeded` warning to the log. |
+
+### Key budgets
+
+A key can have its own budgets, with the same windows and modes as the budgets of its tenant ([ADR 0037](adr/0037-key-budgets-and-alerts.md)). Use them to give each person, computer or agent a part of the tenant budget.
+
+A request with the key must fit in each budget of the tenant and in each budget of the key. Tollgate reserves the estimated cost against all of them in one atomic step, and a refused request changes no counter. If a request does not fit, the 402 message names the budget:
+
+| Budget that refused | Start of the 402 message | `denied_by` in the access log |
+| --- | --- | --- |
+| Month budget of the tenant | `The tenant "team" does not have sufficient budget for this request.` | `budget_month` |
+| Session budget of the tenant | `The session "s1" does not have sufficient budget for this request. The session budget of the tenant "team" is ...` | `budget_session` |
+| Month budget of the key | `The key "laptop" of the tenant "team" does not have sufficient budget for this request.` | `key_budget_month` |
+| Session budget of the key | `The session "s1" of the key "laptop" does not have sufficient budget for this request.` | `key_budget_session` |
+
+To give a key its own month budget, do these steps:
+
+1. Add `budgets` to the entry of the key in the `keys` list of the tenant:
+
+   ```yaml
+   tenants:
+     - id: team
+       keys:
+         - id: laptop
+           hash: sha256:...
+           budgets:
+             - window: month
+               limit_usd: 20
+         - id: ci
+           hash: sha256:...
+       models: [claude-sonnet-5-5]
+       budgets:
+         - window: month
+           limit_usd: 50
+   ```
+
+2. Restart Tollgate.
+
+Result: The key `laptop` can spend 20 USD in a month. The keys `laptop` and `ci` together can spend 50 USD in a month. A key without `budgets` uses only the budgets of the tenant, as before.
+
+The reservation, the settle step, the stream cutoff, the [model downgrade](#model-downgrade), the store failure rules and the restore at start apply to key budgets in the same way. The `x-tollgate-session-remaining-usd` header shows the smaller amount if the tenant and the key both have a session budget.
+
+### Spend alerts
+
+A tenant and a key can have spend alerts ([ADR 0037](adr/0037-key-budgets-and-alerts.md)). An alert fires when the spend of a budget reaches a part of its limit, one time for each part in each window: one time in each month for a month budget, and one time in each session for a session budget.
+
+The alerts of a tenant apply to the budgets of the tenant. The alerts of a key apply to the budgets of the key. A key does not use the alerts or the webhook of its tenant.
+
+To get an alert at 50%, 80% and 100% of the month budget, do these steps:
+
+1. Set a signing secret in the environment of Tollgate, for example `TOLLGATE_ALERT_SECRET`. Give the same secret to the receiver of the webhook.
+2. Add `alerts` to the tenant:
+
+   ```yaml
+   tenants:
+     - id: team
+       budgets:
+         - window: month
+           limit_usd: 50
+       alerts:
+         at_ratios: [0.5, 0.8, 1]
+         webhook:
+           url: https://hooks.example.com/tollgate
+           secret: env:TOLLGATE_ALERT_SECRET
+   ```
+
+3. Restart Tollgate.
+
+Result: When the month spend first reaches 25 USD, 40 USD and 50 USD, Tollgate fires one alert for each.
+
+Tollgate checks the alerts after each request, with the real cost of the request and the open reservations of other requests. If a hard budget refuses a request, Tollgate counts the budget as full, so an alert at `1` fires also when the reservation of the request, not the spend, is too large. A soft budget can go over its limit, so you can use ratios over 1, for example `1.5`.
+
+Each alert has these records:
+
+| Record | Value |
+| --- | --- |
+| Warning log `budget alert` | `alert_id`, `tenant_id`, `key_id`, `budget` (`tenant` or `key`), `window`, `period`, `mode`, `threshold`, `limit_micro_usd` and `spend_micro_usd`. |
+| Metric `tollgate_budget_alerts_total` | One count for each alert, with the labels `tenant`, `key`, `window` and `threshold`. |
+| Webhook request | Only if the owner has a `webhook`. See below. |
+
+`period` is the month in the form `2026-11` for a month budget, and the session ID for a session budget.
+
+#### Webhook requests
+
+Tollgate sends a `POST` request with `Content-Type: application/json` and this body:
+
+```json
+{
+  "id": "0c3a1d9e6b0f4f7e8a2d5c1b9e7f3a64",
+  "time": "2026-11-29T10:20:30Z",
+  "tenant_id": "team",
+  "key_id": "laptop",
+  "budget": "key",
+  "window": "month",
+  "period": "2026-11",
+  "mode": "hard",
+  "threshold": 0.8,
+  "spend_micro_usd": 16000000,
+  "limit_micro_usd": 20000000,
+  "spend_usd": "16.00",
+  "limit_usd": "20.00"
+}
+```
+
+A tenant budget has no `key_id`. `id` is the same for each delivery of one alert, so the receiver can drop a second delivery.
+
+The request has two headers:
+
+| Header | Value |
+| --- | --- |
+| `x-tollgate-timestamp` | The Unix time of the request, in seconds. |
+| `x-tollgate-signature` | `sha256=` and the hex HMAC-SHA256 of the timestamp, a `.`, and the body, with the secret. |
+
+To check a request, calculate the HMAC of the timestamp, `.`, and the raw body with the secret, and compare it with the header in constant time. Also refuse a timestamp that is more than a few minutes old. For example, with OpenSSL:
+
+```sh
+printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac "$TOLLGATE_ALERT_SECRET"
+```
+
+Tollgate sends the webhook requests in the background, so a slow or failed receiver never makes a request slow or makes it fail:
+
+- Each attempt has a timeout of 5 seconds. Tollgate does not follow redirects.
+- After a network error, a 5xx status or a 429 status, Tollgate tries again after 1 second and then after 2 seconds: 3 attempts at most. A different 4xx status ends the delivery.
+- At most 256 alerts wait for a delivery. If the queue is full, Tollgate drops the webhook request and writes an `alert webhook dropped` warning. The log line and the metric of the alert stay.
+- A failed delivery writes an `alert webhook failed` warning. `tollgate_alert_webhooks_total` counts the results: `sent`, `failed` and `dropped`.
+- At shutdown, Tollgate waits up to 5 seconds for the queued alerts.
+
+#### Once only
+
+With `store.kind: redis`, all copies share the alert claims in Redis, so each alert fires one time for all copies. With `store.kind: memory`, each alert fires one time in the process. In these cases an alert can fire again:
+
+- With `store.kind: memory`, after a restart. The spend comes back from the usage file, but the claims do not.
+- If Redis fails when Tollgate claims the alert. Each copy then fires the alert one time.
+- For a session budget, if the session continues more than 24 hours after the alert.
+
+#### Alerts from Prometheus
+
+Tollgate also shows the month budgets as gauges, so you can write alert rules in Prometheus:
+
+| Metric | Labels | Value |
+| --- | --- | --- |
+| `tollgate_budget_limit_micro_usd` | `tenant`, `key`, `window` | The limit of each month budget. |
+| `tollgate_budget_spend_micro_usd` | `tenant`, `key`, `window` | The spend of each month budget, with the open reservations, at the last request that the copy saw. |
+
+`key` is empty for a budget of the tenant. Each copy shows the spend that it saw, so use `max` across the copies:
+
+```text
+# Month budgets at 80% or more
+max by (tenant, key) (tollgate_budget_spend_micro_usd)
+  / max by (tenant, key) (tollgate_budget_limit_micro_usd) >= 0.8
+```
+
+Session budgets have no gauge, because the number of sessions has no bound. Use the spend alerts for them.
 
 ### Model downgrade
 
@@ -120,7 +272,7 @@ A downgraded request has these records:
 | Record | Value |
 | --- | --- |
 | Response header `x-tollgate-downgraded-to` | The route model that replaced the requested model, for example `claude-sonnet-5-5`. `x-tollgate-model` shows the model of the target. |
-| Warning log `budget downgrade` | `route_model`, `downgraded_to`, `reason` (`near_limit` or `no_budget`), `window`, `limit_micro_usd`, `spend_micro_usd` and `at_ratio`. |
+| Warning log `budget downgrade` | `route_model`, `downgraded_to`, `reason` (`near_limit` or `no_budget`), `window`, `limit_micro_usd`, `spend_micro_usd`, `at_ratio`, and `key_id` (empty for a tenant budget). |
 | Access log and usage event | `downgraded_to`. `route_model` stays the model that the client sent. |
 | Metric `tollgate_budget_downgrades_total` | One count for each downgraded request, with the labels `route`, `to` and `window`. |
 
@@ -175,8 +327,8 @@ With `store.kind: redis`, Redis can fail. Tollgate then works as follows ([ADR 0
 
 | Tenant | Result |
 | --- | --- |
-| Has a hard budget | Status 503 with `retry-after: 5`. Tollgate does not send the request. |
-| Has no hard budget | Tollgate sends the request. Each copy uses local rate limits with the same values. Soft budgets record no spend. |
+| Has a hard budget, or the key has a hard budget | Status 503 with `retry-after: 5`. Tollgate does not send the request. |
+| Has no hard budget | Tollgate sends the request. Each copy uses local rate limits with the same values. Soft budgets record no spend, and no spend alert fires. |
 
 After a Redis error, each copy uses only its local limits for 5 seconds. Then it tries Redis again. This prevents a wait for the Redis timeout on each request.
 
@@ -186,6 +338,6 @@ If the settle step fails, the reservation stays in the budget until the end of t
 
 ## Restarts
 
-With `store.kind: memory`, Tollgate reads the usage file at start, before it accepts requests. It adds the spend of the current month and of the sessions of the last 24 hours to the budgets ([ADR 0019](adr/0019-rebuild-spend.md)). The rate limit counters start at 0.
+With `store.kind: memory`, Tollgate reads the usage file at start, before it accepts requests. It adds the spend of the current month and of the sessions of the last 24 hours to the budgets of the tenants and of the keys ([ADR 0019](adr/0019-rebuild-spend.md)). The rate limit counters and the spend alert claims start empty.
 
 With `store.kind: redis`, Redis keeps the counters. Tollgate reads JSONL for the admin index, but does not restore Redis counters from it.
