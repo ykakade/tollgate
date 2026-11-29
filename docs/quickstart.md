@@ -13,9 +13,15 @@ tollgate version
 
 The cask installs `tollgate` only. To get the `fakeprovider` test server too, use a release archive. The macOS binaries are not notarized, so the cask removes the macOS quarantine attribute after it installs the binary.
 
+The cask is available from the first release after v0.1.1. Homebrew compares the SHA-256 of the downloaded archive with the value in the cask. To verify the build provenance of the archive too, use the GitHub CLI on the file in the Homebrew cache:
+
+```sh
+gh attestation verify "$(brew --cache --cask ykakade/tap/tollgate)" --repo ykakade/tollgate
+```
+
 ## Install a release binary
 
-Release binaries are available for Linux and macOS on amd64 and arm64. Each archive has `tollgate` and the `fakeprovider` test server.
+Release binaries are available for Linux, macOS, and Windows on amd64 and arm64. Each archive has `tollgate` and the `fakeprovider` test server. For Windows, see [Install on Windows](#install-on-windows).
 
 Prerequisites: `curl` and `tar`, and `sha256sum` on Linux or `shasum` on macOS.
 
@@ -63,6 +69,44 @@ If the checksum check reports a mismatch, download the archive again. Do not use
 The binaries are not notarized. If you download an archive with a browser on macOS, macOS can refuse to start the binary. Then run `xattr -d com.apple.quarantine tollgate fakeprovider`. `curl` does not set this attribute.
 
 The procedures below use `./bin/tollgate`. With a release archive, use `./tollgate` and `./fakeprovider`.
+
+### Install on Windows
+
+Windows archives are zip files, available from the first release after v0.1.1. In PowerShell:
+
+1. Download the archive, check it against the checksum file, and extract it:
+
+   ```powershell
+   $Version = "0.2.0" # the version that you install
+   $Arch = "amd64"    # or arm64
+   $Archive = "tollgate_${Version}_windows_${Arch}.zip"
+   $Base = "https://github.com/ykakade/tollgate/releases/download/v$Version"
+   Invoke-WebRequest "$Base/$Archive" -OutFile $Archive
+   Invoke-WebRequest "$Base/checksums.txt" -OutFile checksums.txt
+   $Expected = ((Get-Content checksums.txt) -like "* $Archive").Split(" ")[0]
+   if ((Get-FileHash $Archive -Algorithm SHA256).Hash -ne $Expected) { throw "checksum mismatch" }
+   Expand-Archive $Archive -DestinationPath tollgate
+   ```
+
+2. Optional: verify the build provenance and the signature of the checksum file:
+
+   ```powershell
+   gh attestation verify $Archive --repo ykakade/tollgate
+   Invoke-WebRequest "$Base/checksums.txt.sigstore.json" -OutFile checksums.txt.sigstore.json
+   cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json `
+     --certificate-identity "https://github.com/ykakade/tollgate/.github/workflows/release.yml@refs/tags/v$Version" `
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   ```
+
+3. Show the version:
+
+   ```powershell
+   .\tollgate\tollgate.exe version
+   ```
+
+Result: Tollgate shows its version, its commit, and the Go version. With the archive, use `.\tollgate\tollgate.exe` and `.\tollgate\fakeprovider.exe` in the procedures below.
+
+The Windows binaries are not signed with Authenticode, so Microsoft Defender SmartScreen can show a warning when you start them from Explorer. The checksum and the cosign signature show that the files come from the release workflow.
 
 ## Run with Docker
 
@@ -115,7 +159,7 @@ To build the image from source, run `make image`. `make image-check` starts it a
 
 ## Install with Go
 
-On Windows, or on a system that has no release binary, install with Go:
+On a system that has no release binary, install with Go:
 
 ```sh
 go install github.com/ykakade/tollgate/cmd/tollgate@latest

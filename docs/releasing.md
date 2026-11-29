@@ -8,7 +8,7 @@ The release workflow `.github/workflows/release.yml` runs for each tag that star
 
 | Job | Tool | Output |
 | --- | --- | --- |
-| `release` | GoReleaser, configured in `.goreleaser.yaml` | Archives for Linux and macOS on amd64 and arm64, `checksums.txt` with a keyless cosign signature, build provenance attestations, and the Homebrew cask `tollgate` |
+| `release` | GoReleaser, configured in `.goreleaser.yaml` | Archives for Linux, macOS and Windows on amd64 and arm64 (zip files for Windows), `checksums.txt` with a keyless cosign signature, build provenance attestations, and the Homebrew cask `tollgate` |
 | `image` | Docker Buildx, from the `Dockerfile` | The image `ghcr.io/ykakade/tollgate` for `linux/amd64` and `linux/arm64`, with an SBOM, a keyless cosign signature and a build provenance attestation |
 
 The `image` job starts only after the `release` job succeeds.
