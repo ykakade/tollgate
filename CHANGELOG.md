@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Runaway agent detection is on by default in the `hard` mode. To keep the previous behavior, set `runaway.mode: off`.
 - A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
+- A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.
 
 ### Fixed
 
