@@ -13,7 +13,7 @@ tollgate version
 
 The cask installs `tollgate` only. To get the `fakeprovider` test server too, use a release archive. The macOS binaries are not notarized, so the cask removes the macOS quarantine attribute after it installs the binary.
 
-The cask is available from the first release after v0.1.1. Homebrew compares the SHA-256 of the downloaded archive with the value in the cask. To verify the build provenance of the archive too, use the GitHub CLI on the file in the Homebrew cache:
+The cask is available from v0.2.0. Homebrew compares the SHA-256 of the downloaded archive with the value in the cask. To verify the build provenance of the archive too, use the GitHub CLI on the file in the Homebrew cache:
 
 ```sh
 gh attestation verify "$(brew --cache --cask ykakade/tap/tollgate)" --repo ykakade/tollgate
@@ -28,7 +28,7 @@ Prerequisites: `curl` and `tar`, and `sha256sum` on Linux or `shasum` on macOS.
 1. Download and extract the archive for your system and CPU:
 
    ```sh
-   VERSION=0.1.1
+   VERSION=0.2.0
    OS=linux   # or darwin for macOS
    ARCH=amd64 # or arm64
    ARCHIVE="tollgate_${VERSION}_${OS}_${ARCH}.tar.gz"
@@ -38,7 +38,7 @@ Prerequisites: `curl` and `tar`, and `sha256sum` on Linux or `shasum` on macOS.
    tar -xzf "${ARCHIVE}" tollgate fakeprovider
    ```
 
-   macOS archives are available from the first release after v0.1.1.
+   macOS archives are available from v0.2.0.
 
 2. Optional: verify the build provenance with the GitHub CLI:
 
@@ -72,7 +72,7 @@ The procedures below use `./bin/tollgate`. With a release archive, use `./tollga
 
 ### Install on Windows
 
-Windows archives are zip files, available from the first release after v0.1.1. In PowerShell:
+Windows archives are zip files, available from v0.2.0. In PowerShell:
 
 1. Download the archive, check it against the checksum file, and extract it:
 
@@ -110,7 +110,7 @@ The Windows binaries are not signed with Authenticode, so Microsoft Defender Sma
 
 ## Run with Docker
 
-The image `ghcr.io/ykakade/tollgate` is available for Linux on amd64 and arm64, from the first release after v0.1.1. It has only the `tollgate` binary on a distroless base, and it runs as the user 65532, not as root. Each version has the tags `X.Y.Z` and `X.Y`. The newest release that is not a prerelease also has the tag `latest`.
+The image `ghcr.io/ykakade/tollgate` is available for Linux on amd64 and arm64, from v0.2.0. It has only the `tollgate` binary on a distroless base, and it runs as the user 65532, not as root. Each version has the tags `X.Y.Z` and `X.Y`. The newest release that is not a prerelease also has the tag `latest`.
 
 The image reads its configuration from `/etc/tollgate/tollgate.yaml` and writes the usage file to `/var/lib/tollgate/data`. Its `HEALTHCHECK` runs `tollgate healthcheck`, which sends a request to `http://127.0.0.1:8080/healthz`.
 

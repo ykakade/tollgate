@@ -75,9 +75,9 @@ export default defineConfig({
       {text: 'Guides', link: '/configuration'},
       {text: 'Decisions', link: '/adr/'},
       {
-        text: 'v0.1.0',
+        text: 'v0.2.0',
         items: [
-          {text: 'Release notes', link: `${repo}/releases/tag/v0.1.0`},
+          {text: 'Release notes', link: `${repo}/releases/tag/v0.2.0`},
           {text: 'Changelog', link: `${repo}/blob/main/CHANGELOG.md`},
           {text: 'Contributing', link: `${repo}/blob/main/CONTRIBUTING.md`},
         ],

@@ -72,7 +72,7 @@ The speed rows come from the [gateway overhead benchmark](docs/benchmark.md) and
 
 ### Try it with no API key
 
-Prerequisites: Go 1.27 or later. No API key, Node.js, or Docker. From the first release after v0.1.1, you can use a [release binary or Homebrew](#install) instead of Go.
+Prerequisites: Go 1.27 or later. No API key, Node.js, or Docker. From v0.2.0, you can use a [release binary or Homebrew](#install) instead of Go.
 
 ```sh
 go install github.com/ykakade/tollgate/cmd/tollgate@latest
@@ -130,9 +130,9 @@ See the [quick start guide](docs/quickstart.md) for a first request with `curl`,
 
 | Method | Command or link | Notes |
 | --- | --- | --- |
-| Release binary | [Releases page](https://github.com/ykakade/tollgate/releases/latest) | Linux on amd64 and arm64. macOS and Windows on amd64 and arm64 from the first release after v0.1.1. Each release has checksums, a keyless cosign signature, and GitHub build provenance. See [verify a release](docs/quickstart.md#install-a-release-binary) and [install on Windows](docs/quickstart.md#install-on-windows). |
+| Release binary | [Releases page](https://github.com/ykakade/tollgate/releases/latest) | Linux on amd64 and arm64. macOS and Windows on amd64 and arm64 from v0.2.0. Each release has checksums, a keyless cosign signature, and GitHub build provenance. See [verify a release](docs/quickstart.md#install-a-release-binary) and [install on Windows](docs/quickstart.md#install-on-windows). |
 | Homebrew | `brew install ykakade/tap/tollgate` | macOS. The release workflow publishes the cask to the tap `ykakade/homebrew-tap` after the maintainer sets up the tap. The tap does not exist yet, so use a release archive or Go until then. Homebrew checks the SHA-256 of the archive. See [install with Homebrew](docs/quickstart.md#install-with-homebrew) to verify its provenance. |
-| Docker | `docker run ghcr.io/ykakade/tollgate:latest` | Linux on amd64 and arm64. The release workflow publishes the image from the first release after v0.1.1, with a cosign signature, an SBOM, and build provenance. v0.1.1 has no image. See [run with Docker](docs/quickstart.md#run-with-docker). |
+| Docker | `docker run ghcr.io/ykakade/tollgate:latest` | Linux on amd64 and arm64. The release workflow publishes the image from v0.2.0, with a cosign signature, an SBOM, and build provenance. v0.1.1 has no image. See [run with Docker](docs/quickstart.md#run-with-docker). |
 | Go | `go install github.com/ykakade/tollgate/cmd/tollgate@latest` | Use this on a system that has no release binary. Needs Go 1.27 or later. |
 | From source | `git clone https://github.com/ykakade/tollgate.git && cd tollgate && make build` | The binaries are in `bin/`. The dashboard assets are committed, so the build needs no Node.js. `make image` builds the Docker image. |
 
