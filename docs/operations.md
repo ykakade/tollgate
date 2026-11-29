@@ -102,7 +102,7 @@ Tollgate never logs request bodies, response bodies, client keys or provider key
 | `usage_estimated` | `true` if the provider reported no usage. Then `input_tokens` is an estimate from the body size ([ADR 0003](adr/0003-token-estimate.md)). |
 | `cost_micro_usd` | The cost of the request in micro-USD, from the price table. |
 | `session_id` | The value of the `x-tollgate-session` header, if the request has one. |
-| `denied_by` | The limit that refused the request: `rate_limit`, `budget_month` or `budget_session`. |
+| `denied_by` | The limit that refused the request: `rate_limit`, `budget_month`, `budget_session` or `runaway`. |
 | `ttft_ms` | The time from the start of the request to the first byte of the response body. |
 | `duration_ms` | The time of the full request. |
 | `overhead_us` | The time in Tollgate before the upstream request, without the time to read the request body. |

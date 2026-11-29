@@ -253,10 +253,11 @@ func TestLimitRejectionMetric(t *testing.T) {
 		e.post("/v1/messages", failureBody)
 	}
 	want := `
-# HELP tollgate_limit_rejections_total Requests that a rate limit or a hard budget refused, by kind: requests, tokens or budget.
+# HELP tollgate_limit_rejections_total Requests that a rate limit, a hard budget or runaway agent detection refused, by kind: requests, tokens, budget or runaway.
 # TYPE tollgate_limit_rejections_total counter
 tollgate_limit_rejections_total{kind="budget"} 0
 tollgate_limit_rejections_total{kind="requests"} 1
+tollgate_limit_rejections_total{kind="runaway"} 0
 tollgate_limit_rejections_total{kind="tokens"} 0
 `
 	if err := testutil.GatherAndCompare(m.Gatherer(), strings.NewReader(want), "tollgate_limit_rejections_total"); err != nil {

@@ -21,6 +21,8 @@ func TestBody(t *testing.T) {
 		{config.APIAnthropic, 429, `{"type":"error","error":{"type":"rate_limit_error","message":"m"}}`},
 		{config.APIAnthropic, 402, `{"type":"error","error":{"type":"budget_exceeded","message":"m"}}`},
 		{config.APIOpenAI, 402, `{"error":{"message":"m","type":"budget_exceeded","param":null,"code":"budget_exceeded"}}`},
+		{config.APIAnthropic, 422, `{"type":"error","error":{"type":"runaway_detected","message":"m"}}`},
+		{config.APIOpenAI, 422, `{"error":{"message":"m","type":"runaway_detected","param":null,"code":"runaway_detected"}}`},
 	}
 	for _, tt := range tests {
 		if got := string(Body(tt.api, tt.status, "m")); got != tt.want {

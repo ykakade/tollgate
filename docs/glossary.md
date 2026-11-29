@@ -46,6 +46,7 @@ All Tollgate documents use these words with these meanings only. If a document n
 | request ID | The ID that Tollgate gives to each request. It is in the `x-request-id` header and in the access log. |
 | reservation | An estimated cost that Tollgate adds to a budget before it sends a request. |
 | retry budget | The maximum ratio of retries to requests. |
+| runaway agent | An agent that sends the same failed tool use again and again. Tollgate can stop it with status 422. |
 | route | The configuration for one model name that clients send. It gives the API format and the list of targets. |
 | session | A group of requests from one agent task. |
 | settle | To replace a reservation with the real cost after the response. |
@@ -64,6 +65,8 @@ All Tollgate documents use these words with these meanings only. If a document n
 | time to first token | The time from the start of a request to the first byte of the response body. |
 | trace | The spans of one request. Each request is one trace. |
 | tenant | A user or a team that has its own keys, limits, and budgets. |
+| tool turn | One assistant message that has one or more tool uses, and the results of these tool uses. |
+| tool use | The part of a model response that tells the client to run a tool, with the tool name and its input. |
 | total timeout | The longest time for one full upstream request. |
 | usage event | The record of one request: tokens, cost, timing, and status. |
 | usage file | The JSONL file with one usage event for each request. |

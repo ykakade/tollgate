@@ -335,6 +335,7 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 	}
 	_, span := s.tracer.Start(ctx, "preflight")
 	f, ok := s.preflight(x, ep)
+	ok = ok && s.checkRunaway(ctx, x, ep, f.pre)
 	span.End()
 	if !ok {
 		return

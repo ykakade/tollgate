@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Runaway agent detection. If the same failed tool use, with the same input and result, is in 5 of the last 10 tool turns of the conversation, Tollgate refuses the request with status 422 and the error type `runaway_detected`. The refused request reserves no money. A changed request, for example a new message from a person, can continue. The `runaway` configuration fields set the mode (`hard`, `soft` or `off`) and the limits. See [agent features](docs/agent-features.md#runaway-agent-detection) and ADR 0034.
+- The `runaway` kind of `tollgate_limit_rejections_total`, the `runaway` value of `denied_by` in the access log, and the `FuzzScan` fuzz target.
+
+### Changed
+
+- Runaway agent detection is on by default in the `hard` mode. To keep the previous behavior, set `runaway.mode: off`.
+
 ### Fixed
 
 - The Claude Code example did not set `reservation.output_tokens`. Each request reserved only 4,096 output tokens, but Claude Code sends `max_tokens: 32000`. One large response could then go over a hard budget. The example now reserves 32,000 output tokens, and the starter configuration describes the setting.

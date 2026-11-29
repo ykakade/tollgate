@@ -57,6 +57,9 @@ type Request struct {
 	// system and messages are the values of the system and messages
 	// members, or zero.
 	system, messages span
+	// messageSpans holds one span for each element of the messages array.
+	// It is empty if messages is not an array.
+	messageSpans []span
 }
 
 // Decode reads the fields of body. It returns an error that wraps one of
@@ -100,7 +103,11 @@ func Decode(body []byte) (*Request, error) {
 			} else {
 				maxCompletion = n
 			}
-		case "model", "stream", "stream_options", "system", "messages":
+		case "messages":
+			if err := r.readMessages(dec); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
+			}
+		case "model", "stream", "stream_options", "system":
 			v, err := dec.ReadValue()
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
@@ -136,8 +143,6 @@ func Decode(body []byte) (*Request, error) {
 				r.streamOptions = sp
 			case "system":
 				r.system = sp
-			case "messages":
-				r.messages = sp
 			}
 		default:
 			if err := dec.SkipValue(); err != nil {
@@ -159,6 +164,50 @@ func Decode(body []byte) (*Request, error) {
 		r.MaxTokens = maxCompletion
 	}
 	return r, nil
+}
+
+// readMessages reads the value of the messages member. If it is an array,
+// it keeps the span of each element, so that MessageCount and Message do
+// not decode the body again.
+func (r *Request) readMessages(dec *jsontext.Decoder) error {
+	if dec.PeekKind() != '[' {
+		v, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		end := int(dec.InputOffset())
+		r.messages = span{end - len(v), end}
+		return nil
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return err
+	}
+	// The "[" is one byte, so it starts one byte before the offset.
+	start := int(dec.InputOffset()) - 1
+	for dec.PeekKind() != ']' {
+		v, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		end := int(dec.InputOffset())
+		r.messageSpans = append(r.messageSpans, span{end - len(v), end})
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return err
+	}
+	r.messages = span{start, int(dec.InputOffset())}
+	return nil
+}
+
+// MessageCount returns the number of elements of the messages array, or 0
+// if the body has no messages array.
+func (r *Request) MessageCount() int { return len(r.messageSpans) }
+
+// Message returns the raw JSON of element i of the messages array. The
+// result is part of the body: do not change it.
+func (r *Request) Message(i int) []byte {
+	sp := r.messageSpans[i]
+	return r.body[sp.start:sp.end]
 }
 
 // PrefixHash returns a hash of the start of the prompt: the system member

@@ -25,7 +25,7 @@ All Tollgate metrics have the prefix `tollgate_`. The Go runtime metrics (`go_*`
 | `tollgate_retries_total` | counter | `provider` | All extra attempts, to the same target or to a different target, by the provider of the failed attempt. |
 | `tollgate_retry_budget_exhausted_total` | counter | `provider` | Requests that got no extra attempt because the retry budget was empty. |
 | `tollgate_breaker_state` | gauge | `provider`, `model`, `region` | The state of each circuit breaker: `0` closed, `1` half-open, `2` open. |
-| `tollgate_limit_rejections_total` | counter | `kind` | Requests that a limit refused: `requests`, `tokens` or `budget`. |
+| `tollgate_limit_rejections_total` | counter | `kind` | Requests that a limit refused: `requests`, `tokens`, `budget` or `runaway`. |
 | `tollgate_active_streams` | gauge | none | Event streams that Tollgate sends to clients now. |
 | `tollgate_usage_events_dropped_total` | counter | `sink` | Usage events that Tollgate did not write, because the queue was full or the file failed. |
 | `tollgate_session_target_switches_total` | counter | `route`, `provider` | Requests that changed target from the previous request of their session. |
