@@ -89,7 +89,9 @@ Open `http://127.0.0.1:9090`. Tollgate runs with in-process fake providers, 7 da
 <details>
 <summary><strong>Other ways to install</strong></summary>
 
-- **Release binaries:** Linux archives for amd64 and arm64 are on the [releases page](https://github.com/ykakade/tollgate/releases/latest). Each release has checksums, a keyless cosign signature, and GitHub build provenance. The [installation guide](docs/quickstart.md#install-a-release-binary) shows how to verify them.
+- **Homebrew (macOS):** `brew install ykakade/tap/tollgate`. See [Install with Homebrew](docs/quickstart.md#install-with-homebrew).
+- **Docker:** `ghcr.io/ykakade/tollgate` for Linux on amd64 and arm64. The image is distroless, runs as a user that is not root, and has a health check on `/healthz`. See [Run with Docker](docs/quickstart.md#run-with-docker).
+- **Release binaries:** Linux and macOS archives for amd64 and arm64 are on the [releases page](https://github.com/ykakade/tollgate/releases/latest). Each release has checksums, a keyless cosign signature, and GitHub build provenance. The [installation guide](docs/quickstart.md#install-a-release-binary) shows how to verify them.
 - **From source:** clone the repository and run `make build`. The binaries are in `bin/`.
 - **Full demo stack:** with Docker Compose, `make demo` starts Tollgate with fake providers, a load generator, Prometheus, Grafana, and Jaeger. See [observability](docs/observability.md#demo-stack).
 
@@ -208,7 +210,7 @@ The [agent features](docs/agent-features.md) and [reliability](docs/reliability.
 - **Shared state under load.** Cluster tests run three gateway copies on one real Redis. They check the rate limit tolerance and the worst-case budget overspend.
 - **Fuzzing.** Fuzz targets cover the SSE parser, request preflight, configuration loading, and redaction.
 - **Decisions on record.** [33 ADRs](docs/adr/README.md) explain the store, retries, budgets, sessions, cache, and dashboard, with the alternatives that were rejected.
-- **Supply chain.** CI runs the race detector, static analysis, `govulncheck`, a link check, and a demo-stack check. Releases have checksums, a keyless cosign signature, and build provenance.
+- **Supply chain.** CI runs the race detector, static analysis, `govulncheck`, a link check, and a demo-stack check. Releases have checksums, a keyless cosign signature, and build provenance. The Docker image has a cosign signature, an SBOM, and build provenance.
 
 <details>
 <summary><strong>Measured: sticky routing cost 25% less in a simulated 6-minute outage</strong></summary>

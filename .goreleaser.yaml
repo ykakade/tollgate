@@ -1,6 +1,8 @@
 # GoReleaser configuration. The release workflow runs it for each version
 # tag. Releases build only in CI. Run "goreleaser release --snapshot --clean
-# --skip=sign" to check the archives locally.
+# --skip=sign" to check the archives and the Homebrew cask locally. The
+# Docker image is built from the Dockerfile by the release workflow, not
+# by GoReleaser.
 version: 2
 
 project_name: tollgate
@@ -21,7 +23,7 @@ builds:
     ldflags:
       - -s -w
     mod_timestamp: "{{ .CommitTimestamp }}"
-    goos: [linux]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
   - id: fakeprovider
     main: ./cmd/fakeprovider
@@ -33,7 +35,7 @@ builds:
     ldflags:
       - -s -w
     mod_timestamp: "{{ .CommitTimestamp }}"
-    goos: [linux]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
 
 archives:
@@ -57,6 +59,37 @@ signs:
 
 changelog:
   disable: true
+
+# A Homebrew cask in the tap ykakade/homebrew-tap. Install it with
+# "brew install ykakade/tap/tollgate". GoReleaser pushes the cask only when
+# HOMEBREW_TAP_GITHUB_TOKEN is set, and not for prereleases, so a release
+# works before the tap exists. See docs/releasing.md.
+homebrew_casks:
+  - name: tollgate
+    ids: [default]
+    binaries: [tollgate]
+    description: Lightweight AI gateway for coding agents
+    homepage: https://github.com/ykakade/tollgate
+    license: Apache-2.0
+    directory: Casks
+    commit_author:
+      name: goreleaserbot
+      email: bot@goreleaser.com
+    commit_msg_template: "chore: update the tollgate cask to {{ .Tag }}"
+    skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: ykakade
+      name: homebrew-tap
+      branch: main
+      token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
+    # The macOS binaries are not signed or notarized. Without this hook,
+    # Gatekeeper blocks the binary that Homebrew downloads.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/tollgate"]
+          end
 
 release:
   github:

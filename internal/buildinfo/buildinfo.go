@@ -1,6 +1,7 @@
 // Package buildinfo reports the version, commit and toolchain of the running
 // binary. The Go toolchain records these values at build time, so no linker
-// flags are needed.
+// flags are needed in a version control checkout. A build without version
+// control data, such as the Docker image, can set them with linker flags.
 package buildinfo
 
 import (
@@ -15,6 +16,18 @@ const develVersion = "devel"
 
 // shortCommitLen is the number of commit hash characters shown by String.
 const shortCommitLen = 12
+
+// linkVersion and linkCommit are set with -ldflags -X by builds that have no
+// version control data, for example the Docker image build:
+//
+//	-X github.com/ykakade/tollgate/internal/buildinfo.linkVersion=v0.2.0
+//	-X github.com/ykakade/tollgate/internal/buildinfo.linkCommit=<hash>
+//
+// The values that the toolchain records take precedence.
+var (
+	linkVersion string
+	linkCommit  string
+)
 
 // Info describes one build of a binary.
 type Info struct {
@@ -34,9 +47,21 @@ type Info struct {
 func Read() Info {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
-		return Info{Version: develVersion}
+		bi = &debug.BuildInfo{}
 	}
-	return fromBuildInfo(bi)
+	return withLinkValues(fromBuildInfo(bi), linkVersion, linkCommit)
+}
+
+// withLinkValues fills the version and the commit from the linker flags
+// when the toolchain recorded none.
+func withLinkValues(info Info, version, commit string) Info {
+	if info.Version == develVersion && version != "" {
+		info.Version = version
+	}
+	if info.Commit == "" && commit != "" {
+		info.Commit = commit
+	}
+	return info
 }
 
 func fromBuildInfo(bi *debug.BuildInfo) Info {

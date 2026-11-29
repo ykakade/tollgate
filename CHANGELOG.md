@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Release archives for macOS on amd64 and arm64, with the same checksums, signature and build provenance as the Linux archives.
+- A Homebrew cask, made by GoReleaser for the tap `ykakade/homebrew-tap`: `brew install ykakade/tap/tollgate`. GoReleaser pushes the cask only when the release workflow has the `HOMEBREW_TAP_GITHUB_TOKEN` secret. The release guide `docs/releasing.md` lists the setup.
+- A Docker image `ghcr.io/ykakade/tollgate` for Linux on amd64 and arm64, built by the release workflow from the new multi-stage `Dockerfile`. It is distroless, runs as the user 65532, and has a `HEALTHCHECK` on `/healthz`. Each image has a keyless cosign signature, an SBOM and a GitHub build provenance attestation.
+- The `tollgate healthcheck` command. It sends a request to `/healthz` of a running gateway, for images that have no shell and no `curl`.
+- The `make image` and `make image-check` targets, and a CI job that builds the image and checks its health check.
+
+### Changed
+
+- A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added

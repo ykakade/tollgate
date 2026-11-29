@@ -102,3 +102,37 @@ func TestReadHasGoVersion(t *testing.T) {
 		t.Errorf("Read().GoVersion is empty, want the toolchain version")
 	}
 }
+
+func TestWithLinkValues(t *testing.T) {
+	tests := []struct {
+		name            string
+		info            Info
+		version, commit string
+		want            Info
+	}{
+		{
+			name:    "no toolchain data",
+			info:    Info{Version: develVersion},
+			version: "v0.2.0", commit: "0123456789abcdef",
+			want: Info{Version: "v0.2.0", Commit: "0123456789abcdef"},
+		},
+		{
+			name:    "toolchain data wins",
+			info:    Info{Version: "v0.1.1", Commit: "fedcba9876543210"},
+			version: "v0.2.0", commit: "0123456789abcdef",
+			want: Info{Version: "v0.1.1", Commit: "fedcba9876543210"},
+		},
+		{
+			name: "no linker values",
+			info: Info{Version: develVersion},
+			want: Info{Version: develVersion},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := withLinkValues(tt.info, tt.version, tt.commit); got != tt.want {
+				t.Errorf("withLinkValues() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

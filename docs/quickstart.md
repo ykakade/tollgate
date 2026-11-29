@@ -2,27 +2,42 @@
 
 This page tells you how to install Tollgate, send a first request through it, and connect Claude Code.
 
+## Install with Homebrew
+
+On macOS, install the Homebrew cask from the `ykakade/tap` tap:
+
+```sh
+brew install ykakade/tap/tollgate
+tollgate version
+```
+
+The cask installs `tollgate` only. To get the `fakeprovider` test server too, use a release archive. The macOS binaries are not notarized, so the cask removes the macOS quarantine attribute after it installs the binary.
+
 ## Install a release binary
 
-Release binaries are available for Linux on amd64 and arm64. Each archive has `tollgate` and the `fakeprovider` test server.
+Release binaries are available for Linux and macOS on amd64 and arm64. Each archive has `tollgate` and the `fakeprovider` test server.
 
-Prerequisites: `curl`, `sha256sum` and `tar`.
+Prerequisites: `curl` and `tar`, and `sha256sum` on Linux or `shasum` on macOS.
 
-1. Download and extract the archive for your CPU:
+1. Download and extract the archive for your system and CPU:
 
    ```sh
    VERSION=0.1.1
+   OS=linux   # or darwin for macOS
    ARCH=amd64 # or arm64
-   curl -fsSLO "https://github.com/ykakade/tollgate/releases/download/v${VERSION}/tollgate_${VERSION}_linux_${ARCH}.tar.gz"
+   ARCHIVE="tollgate_${VERSION}_${OS}_${ARCH}.tar.gz"
+   curl -fsSLO "https://github.com/ykakade/tollgate/releases/download/v${VERSION}/${ARCHIVE}"
    curl -fsSLO "https://github.com/ykakade/tollgate/releases/download/v${VERSION}/checksums.txt"
-   sha256sum --ignore-missing -c checksums.txt
-   tar -xzf "tollgate_${VERSION}_linux_${ARCH}.tar.gz" tollgate fakeprovider
+   grep " ${ARCHIVE}\$" checksums.txt | sha256sum -c   # on macOS: shasum -a 256 -c
+   tar -xzf "${ARCHIVE}" tollgate fakeprovider
    ```
+
+   macOS archives are available from the first release after v0.1.1.
 
 2. Optional: verify the build provenance with the GitHub CLI:
 
    ```sh
-   gh attestation verify "tollgate_${VERSION}_linux_${ARCH}.tar.gz" --repo ykakade/tollgate
+   gh attestation verify "${ARCHIVE}" --repo ykakade/tollgate
    ```
 
 3. Optional: verify the signature of the checksum file with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
@@ -43,13 +58,64 @@ Prerequisites: `curl`, `sha256sum` and `tar`.
 
 Result: Tollgate shows its version, its commit, and the Go version.
 
-If `sha256sum` reports a mismatch, download the archive again. Do not use an archive that fails the check.
+If the checksum check reports a mismatch, download the archive again. Do not use an archive that fails the check.
+
+The binaries are not notarized. If you download an archive with a browser on macOS, macOS can refuse to start the binary. Then run `xattr -d com.apple.quarantine tollgate fakeprovider`. `curl` does not set this attribute.
 
 The procedures below use `./bin/tollgate`. With a release archive, use `./tollgate` and `./fakeprovider`.
 
+## Run with Docker
+
+The image `ghcr.io/ykakade/tollgate` is available for Linux on amd64 and arm64, from the first release after v0.1.1. It has only the `tollgate` binary on a distroless base, and it runs as the user 65532, not as root. Each version has the tags `X.Y.Z` and `X.Y`. The newest release that is not a prerelease also has the tag `latest`.
+
+The image reads its configuration from `/etc/tollgate/tollgate.yaml` and writes the usage file to `/var/lib/tollgate/data`. Its `HEALTHCHECK` runs `tollgate healthcheck`, which sends a request to `http://127.0.0.1:8080/healthz`.
+
+1. Make a configuration file, and add a key to it as in [Send a first request](#send-a-first-request):
+
+   ```sh
+   docker run --rm ghcr.io/ykakade/tollgate:latest init > tollgate.yaml
+   docker run --rm ghcr.io/ykakade/tollgate:latest keys create -id laptop
+   ```
+
+2. Start the gateway. The volume `tollgate-data` keeps the usage file, and with it the month spend, when the container restarts:
+
+   ```sh
+   docker run --detach --name tollgate \
+     --publish 127.0.0.1:8080:8080 \
+     --env ANTHROPIC_API_KEY \
+     --volume "$PWD/tollgate.yaml:/etc/tollgate/tollgate.yaml:ro" \
+     --volume tollgate-data:/var/lib/tollgate/data \
+     ghcr.io/ykakade/tollgate:latest
+   ```
+
+3. Check the health of the container:
+
+   ```sh
+   docker inspect --format '{{.State.Health.Status}}' tollgate
+   curl http://127.0.0.1:8080/healthz
+   ```
+
+Result: Docker shows `healthy` after a few seconds, and `/healthz` answers `{"status":"ok"}`.
+
+If the configuration file has another `server.listen` port, change the health check too, for example with `--health-cmd "tollgate healthcheck -url http://127.0.0.1:8081/healthz"`.
+
+The admin port listens on `127.0.0.1:9090` in the container by default, so it is not available from the host. To open the dashboard, set `server.admin_listen: ":9090"` and `server.admin_token: env:TOLLGATE_ADMIN_TOKEN`, then add `--publish 127.0.0.1:9090:9090 --env TOLLGATE_ADMIN_TOKEN` to `docker run`.
+
+To verify the image signature and its build provenance:
+
+```sh
+VERSION=0.2.0 # the version that you run
+cosign verify "ghcr.io/ykakade/tollgate:${VERSION}" \
+  --certificate-identity "https://github.com/ykakade/tollgate/.github/workflows/release.yml@refs/tags/v${VERSION}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://ghcr.io/ykakade/tollgate:${VERSION}" --repo ykakade/tollgate
+```
+
+To build the image from source, run `make image`. `make image-check` starts it and checks the health check.
+
 ## Install with Go
 
-On macOS or Windows, install with Go:
+On Windows, or on a system that has no release binary, install with Go:
 
 ```sh
 go install github.com/ykakade/tollgate/cmd/tollgate@latest
@@ -182,6 +248,7 @@ To see the dashboard with synthetic data and no Docker, run `tollgate demo`. It 
 | `tollgate keys create -id <name>` | Makes a key and shows its hash for the configuration file. |
 | `tollgate config validate` | Checks the configuration file and shows all errors. |
 | `tollgate report` | Shows cost and token totals from the usage file. |
+| `tollgate healthcheck` | Sends a request to `/healthz` of a running gateway, and exits with 1 if it does not answer with status 200. The Docker image uses it. |
 | `tollgate version` | Shows the version. |
 
 ## Next steps

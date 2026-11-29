@@ -107,6 +107,7 @@ export default defineConfig({
         text: 'Reference',
         items: [
           {text: 'Glossary', link: '/glossary'},
+          {text: 'Releasing', link: '/releasing'},
           {text: 'M1 validation', link: '/m1-validation'},
           {text: 'Demo recording', link: '/demo/'},
           {text: 'Launch video', link: '/video/'},
