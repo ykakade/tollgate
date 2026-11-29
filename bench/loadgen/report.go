@@ -82,6 +82,7 @@ func writeReport(w io.Writer, runs []Result, idle []IdleMem) error {
 		}
 	}
 	var sb strings.Builder
+	addedTable(&sb, runs, scenarios)
 	for _, sc := range scenarios {
 		var rows []Result
 		var base *Result
@@ -95,6 +96,17 @@ func writeReport(w io.Writer, runs []Result, idle []IdleMem) error {
 			}
 		}
 		r0 := rows[0]
+		if isOverhead(r0) {
+			fmt.Fprintf(&sb, "### %s\n\n%s API, mix %s, %s, %d-byte large request body, %.0f s measured.",
+				sc, r0.API, r0.Mix, loadText(r0), r0.BodyBytes, r0.Seconds)
+			if r0.Upstream != "" {
+				fmt.Fprintf(&sb, " Upstream: %s.", r0.Upstream)
+			}
+			sb.WriteString("\n\n")
+			overheadTable(&sb, rows)
+			sb.WriteString("\n")
+			continue
+		}
 		mode := "not streamed"
 		if r0.Stream {
 			mode = "streamed"
@@ -173,3 +185,84 @@ func cpuPerReq(r Result) string {
 	}
 	return fmt.Sprintf("%.0f", r.Process.CPUMicrosPerReq)
 }
+
+// isOverhead reports whether r is from the gateway overhead benchmark,
+// which sends a mix of requests or a fixed rate.
+func isOverhead(r Result) bool { return r.Mix != "" || r.Rate > 0 }
+
+// loadText describes the load of r.
+func loadText(r Result) string {
+	if r.Rate > 0 {
+		return fmt.Sprintf("%g requests each second on a fixed schedule, at most %d in flight", r.Rate, r.Concurrency)
+	}
+	return fmt.Sprintf("%d in flight", r.Concurrency)
+}
+
+// overheadTable shows the latency and TTFT percentiles of each target of
+// one overhead scenario.
+func overheadTable(sb *strings.Builder, rows []Result) {
+	sb.WriteString("| Target | Requests | req/s | Error rate | p50 ms | p90 ms | p99 ms | TTFT p50 ms | TTFT p90 ms | TTFT p99 ms | CPU cores | CPU µs/req | Peak RSS MiB |\n")
+	sb.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	for _, r := range rows {
+		cores, rss := "-", "-"
+		if p := r.Process; p != nil {
+			cores = fmt.Sprintf("%.2f", p.CPUCores)
+			rss = fmt.Sprintf("%.1f", p.PeakRSSMiB)
+		}
+		fmt.Fprintf(sb, "| %s | %d | %.1f | %s | %.2f | %.2f | %.2f | %s | %s | %s | %s | %s | %s |\n",
+			r.Target, r.Requests, r.RPS, percent(r.ErrorRate), r.Latency.P50, r.Latency.P90, r.Latency.P99,
+			ttft(r, r.TTFT.P50), ttft(r, r.TTFT.P90), ttft(r, r.TTFT.P99), cores, cpuPerReq(r), rss)
+	}
+}
+
+// addedTable shows, for each overhead scenario and each target, the
+// latency and TTFT of the target minus the latency and TTFT of the direct
+// run.
+func addedTable(sb *strings.Builder, runs []Result, scenarios []string) {
+	var lines []string
+	for _, sc := range scenarios {
+		base := findRun(runs, sc, baseline)
+		for _, r := range runs {
+			if r.Scenario != sc || r.Target == baseline || !isOverhead(r) || base == nil {
+				continue
+			}
+			d := func(a, b float64) string { return fmt.Sprintf("%+.2f", a-b) }
+			dt := func(a, b float64) string {
+				if r.Streamed == 0 || base.Streamed == 0 {
+					return "-"
+				}
+				return d(a, b)
+			}
+			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", sc, r.Target,
+				d(r.Latency.P50, base.Latency.P50), d(r.Latency.P90, base.Latency.P90), d(r.Latency.P99, base.Latency.P99),
+				dt(r.TTFT.P50, base.TTFT.P50), dt(r.TTFT.P90, base.TTFT.P90), dt(r.TTFT.P99, base.TTFT.P99),
+				percent(r.ErrorRate), percent(base.ErrorRate)))
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	sb.WriteString("### Added by the gateway\n\nThe latency and the time to first token (TTFT) through the gateway, minus the same percentile of the direct run, in milliseconds.\n\n")
+	sb.WriteString("| Scenario | Target | Added p50 | Added p90 | Added p99 | Added TTFT p50 | Added TTFT p90 | Added TTFT p99 | Error rate | Direct error rate |\n")
+	sb.WriteString("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	sb.WriteString(strings.Join(lines, "\n") + "\n\n")
+}
+
+// findRun returns the run of the target in the scenario, or nil.
+func findRun(runs []Result, scenario, target string) *Result {
+	for i := range runs {
+		if runs[i].Scenario == scenario && runs[i].Target == target {
+			return &runs[i]
+		}
+	}
+	return nil
+}
+
+func ttft(r Result, v float64) string {
+	if r.Streamed == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.2f", v)
+}
+
+func percent(v float64) string { return fmt.Sprintf("%.2f%%", 100*v) }
