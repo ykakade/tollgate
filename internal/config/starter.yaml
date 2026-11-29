@@ -37,6 +37,13 @@ usage:
 # pricing:
 #   file: ./pricing.yaml
 
+# Each request reserves at most this many output tokens against a hard
+# budget. The default is 4096. Coding agents often send a larger max_tokens,
+# for example 32000 for Claude Code. Set the max_tokens of your clients here
+# to keep the spend in the budgets. See docs/limits.md#worst-case-overspend.
+# reservation:
+#   output_tokens: 32000
+
 # These defaults apply to all routes. See docs/reliability.md.
 # Session IDs derive from the original prompt prefix when the client has no
 # x-tollgate-session header. Sticky targets follow the provider cache TTL.

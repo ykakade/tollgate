@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The Claude Code example did not set `reservation.output_tokens`. Each request reserved only 4,096 output tokens, but Claude Code sends `max_tokens: 32000`. One large response could then go over a hard budget. The example now reserves 32,000 output tokens, and the starter configuration describes the setting.
+
 ## [0.1.1] - 2026-11-23
 
 ### Added
