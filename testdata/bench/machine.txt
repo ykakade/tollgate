@@ -1,0 +1,19 @@
+date: 2026-11-29T15:58:55Z
+tollgate commit: 2b5a6cd (with local changes)
+cpu: 12th Gen Intel(R) Core(TM) i7-12700
+cores: 12 physical, 20 logical
+memory: 15 GiB
+kernel: Linux 6.12.107+deb13-amd64
+os: Debian GNU/Linux 13 (trixie)
+cpu governor: powersave
+load average at start: 1.36 3.60 2.62
+go: go1.27.4 linux/amd64
+target: tollgate
+tollgate store: memory
+upstream: fake provider, first token after 300ms, then one token each 20ms
+mix: stream-small:4,stream-large:4,small:1,large:1, large body 102400 bytes of extra system prompt
+scenarios: c16 c128 r200 r1000, at most 1024 in flight in the rN scenarios
+proxy cpus: 0,2,4,6
+upstream cpus: 8-13
+loadgen cpus: 14-19
+duration: 20s measured after 3s warmup, for each scenario and target

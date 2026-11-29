@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="418" viewBox="0 0 720 418" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title id="title">Tollgate added at most 0.74 ms to the median time to first token</title>
+<desc id="desc">Time to first token through tollgate minus the time to first token direct to the fake provider. mix-c16: +0.74 ms at p50 and +2.01 ms at p99, direct TTFT p50 301.4 ms; mix-c128: +0.60 ms at p50 and +1.81 ms at p99, direct TTFT p50 301.3 ms; mix-r200: +0.52 ms at p50 and +1.19 ms at p99, direct TTFT p50 301.5 ms; mix-r1000: +0.55 ms at p50 and +3.31 ms at p99, direct TTFT p50 301.3 ms.</desc>
+<style>
+.surface{fill:#fcfcfb}.t1{fill:#0b0b0b}.t2{fill:#52514e}.t3{fill:#898781}
+.grid{stroke:#e1e0d9;stroke-width:1}.base{stroke:#c3c2b7;stroke-width:1}
+.on{fill:#2a78d6}.off{fill:#eb6834}
+@media (prefers-color-scheme: dark){
+.surface{fill:#1a1a19}.t1{fill:#f0efec}.t2{fill:#c3c2b7}
+.grid{stroke:#2c2c2a}.base{stroke:#383835}
+.on{fill:#3987e5}.off{fill:#d95926}}
+text{font-size:12px}.title{font-size:16px;font-weight:600}.num{font-variant-numeric:tabular-nums}
+</style>
+<rect class="surface" width="720" height="418" rx="8"/>
+<text class="t1 title" x="20" y="32">Tollgate added at most 0.74 ms to the median time to first token</text>
+<text class="t2" x="20" y="52">Time to first token through Tollgate minus direct to the same fake provider, in ms.</text>
+<rect class="on" x="20" y="68" width="12" height="12" rx="2"/><text class="t2" x="38" y="78">Added at p50</text>
+<rect class="off" x="140" y="68" width="12" height="12" rx="2"/><text class="t2" x="158" y="78">Added at p99</text>
+<line class="base" x1="150.0" y1="96" x2="150.0" y2="342"/>
+<text class="t3 num" x="150.0" y="358" text-anchor="middle">0</text>
+<line class="grid" x1="260.0" y1="96" x2="260.0" y2="342"/>
+<text class="t3 num" x="260.0" y="358" text-anchor="middle">1</text>
+<line class="grid" x1="370.0" y1="96" x2="370.0" y2="342"/>
+<text class="t3 num" x="370.0" y="358" text-anchor="middle">2</text>
+<line class="grid" x1="480.0" y1="96" x2="480.0" y2="342"/>
+<text class="t3 num" x="480.0" y="358" text-anchor="middle">3</text>
+<line class="grid" x1="590.0" y1="96" x2="590.0" y2="342"/>
+<text class="t3 num" x="590.0" y="358" text-anchor="middle">4</text>
+<text class="t1" x="20" y="117">mix-c16</text>
+<text class="t3" x="20" y="137">16 in flight</text>
+<path class="on" d="M150 104 H227.2 Q231.2 104 231.2 108.0 V118.0 Q231.2 122 227.2 122 H150 Z"/>
+<path class="off" d="M150 124 H367.5 Q371.5 124 371.5 128.0 V138.0 Q371.5 142 367.5 142 H150 Z"/>
+<text class="t1 num" x="237.2" y="117">+0.74 ms</text>
+<text class="t2 num" x="377.5" y="137">+2.01 ms</text>
+<text class="t1" x="20" y="181">mix-c128</text>
+<text class="t3" x="20" y="201">128 in flight</text>
+<path class="on" d="M150 168 H212.2 Q216.2 168 216.2 172.0 V182.0 Q216.2 186 212.2 186 H150 Z"/>
+<path class="off" d="M150 188 H344.8 Q348.8 188 348.8 192.0 V202.0 Q348.8 206 344.8 206 H150 Z"/>
+<text class="t1 num" x="222.2" y="181">+0.60 ms</text>
+<text class="t2 num" x="354.8" y="201">+1.81 ms</text>
+<text class="t1" x="20" y="245">mix-r200</text>
+<text class="t3" x="20" y="265">200 req/s offered</text>
+<path class="on" d="M150 232 H202.7 Q206.7 232 206.7 236.0 V246.0 Q206.7 250 202.7 250 H150 Z"/>
+<path class="off" d="M150 252 H277.2 Q281.2 252 281.2 256.0 V266.0 Q281.2 270 277.2 270 H150 Z"/>
+<text class="t1 num" x="212.7" y="245">+0.52 ms</text>
+<text class="t2 num" x="287.2" y="265">+1.19 ms</text>
+<text class="t1" x="20" y="309">mix-r1000</text>
+<text class="t3" x="20" y="329">1000 req/s offered</text>
+<path class="on" d="M150 296 H206.7 Q210.7 296 210.7 300.0 V310.0 Q210.7 314 206.7 314 H150 Z"/>
+<path class="off" d="M150 316 H510.2 Q514.2 316 514.2 320.0 V330.0 Q514.2 334 510.2 334 H150 Z"/>
+<text class="t1 num" x="216.7" y="309">+0.55 ms</text>
+<text class="t2 num" x="520.2" y="329">+3.31 ms</text>
+<text class="t3" x="20" y="390">Fake provider, first token after 300ms, then one token each 20ms. Direct TTFT p50 301 ms. One machine, loopback network.</text>
+<text class="t3" x="20" y="406">Source: testdata/bench/results.jsonl, made by make bench. See docs/benchmark.md.</text>
+</svg>
