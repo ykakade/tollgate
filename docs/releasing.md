@@ -61,3 +61,5 @@ make image-check
 ```
 
 The snapshot writes the archives and the cask to `dist/`. Use the GoReleaser version in the release workflow.
+
+The `Release snapshot` job of the CI workflow runs `goreleaser check` and the snapshot build for each pull request and each push to `main`. It signs nothing, publishes nothing, and needs no secret, so a broken GoReleaser configuration fails in CI before you push a tag.
