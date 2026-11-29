@@ -42,10 +42,31 @@ Clients keep their native API. They change only the base URL and the key.
 
 **When Tollgate is not a good fit:** if you need dozens of providers, translation between API formats, or a hosted service, use a general-purpose gateway. Tollgate does less, on purpose.
 
-**Performance:** a [reproducible benchmark](BENCHMARKS.md) compares the added latency, throughput, CPU time, and memory of Tollgate and the LiteLLM proxy on a mock upstream, with no API spend.
-
 > [!NOTE]
 > Tollgate is pre-1.0 software. The configuration format can change between minor versions. Read the [CHANGELOG](CHANGELOG.md) before you upgrade, and the [budget tolerances](docs/limits.md#worst-case-overspend) before you depend on a budget.
+
+## How Tollgate compares
+
+The other gateways do more: many more providers, hosted plans, and more enterprise controls. Tollgate does the few things that a team of coding agents needs, in one binary. The [comparison](docs/comparison.md) has the source of each cell and the commands to measure the other gateways.
+
+| | Tollgate | LiteLLM proxy | Portkey gateway | Bifrost | Kong AI Gateway |
+| --- | --- | --- | --- | --- | --- |
+| Runtime | One Go binary | Python | Node.js | Go | Kong Gateway and plugins |
+| Providers | 4 kinds | 100+ | 45+ | 23+ | 17 |
+| Hosted option | No | Yes | Yes | ? | Yes |
+| Session budget | Refused before the spend (402) | Refused after the spend (429) | Not in docs | Not in docs | Not in docs |
+| Failover before the first byte | Yes | Yes | Yes | Yes | Enterprise |
+| Sticky routing for the prompt cache | Yes | Yes | Sticky hashing | Not in docs | Enterprise |
+| Streams passed byte for byte | Yes | ? | ? | No | ? |
+| Anthropic, OpenAI and Responses APIs | Yes | Yes | Yes | Yes | Yes |
+| PII redaction | Built in | Presidio service | Enterprise | Enterprise | Enterprise |
+| Dashboard, Prometheus, OpenTelemetry | All three | All three | Console only | All three | Konnect, OTel |
+| License | Apache-2.0 | MIT and enterprise | MIT | Apache-2.0 and enterprise | Apache-2.0 and enterprise |
+| **Added TTFT, p50 / p99** | **+0.5–0.7 ms / up to +3.3 ms** | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
+| **CPU and memory at 1,000 req/s** | **1.3 cores, 166 MiB** | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
+| **Added latency p50, no-delay upstream** | **0.18 ms** | **5.83 ms** | Not measured yet | Not measured yet | Not measured yet |
+
+The speed rows come from the [gateway overhead benchmark](docs/benchmark.md) and the [proxy benchmark](BENCHMARKS.md), on one machine over loopback, with a fake provider. The TTFT rows use a fake provider that sends the first token after 300 ms. Run `make bench` to measure your machine. Each response also has an `x-tollgate-overhead-ms` header, so you can measure the overhead on your own traffic.
 
 ## Quick start
 

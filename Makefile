@@ -136,7 +136,11 @@ replay: ## Write the sticky routing replay results and chart again.
 	$(GO) test ./internal/server -run '^TestStickyReplay$$' -count=1 -update-replay
 
 .PHONY: bench
-bench: ## Compare the proxy overhead of Tollgate and LiteLLM on a mock upstream. Needs Linux and uv, see BENCHMARKS.md.
+bench: ## Measure the latency and TTFT that Tollgate adds over a slow fake provider. Needs Linux, see docs/benchmark.md.
+	bench/overhead.sh
+
+.PHONY: bench-litellm
+bench-litellm: ## Compare the proxy overhead of Tollgate and LiteLLM on a mock upstream. Needs Linux and uv, see BENCHMARKS.md.
 	bench/run.sh
 
 .PHONY: demo-gif

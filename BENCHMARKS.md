@@ -21,6 +21,8 @@ The throughput, CPU and peak memory rows are from the `anthropic-c64` scenario. 
 
 A real provider takes from 300 ms to many seconds for each request. So in real use, 6 ms of added latency is a small part of the total time. The CPU time and the memory are more important: they set the size of the machine that a given request rate needs. Read the [limits of this benchmark](#limits-of-this-benchmark) before you use these numbers.
 
+The [gateway overhead benchmark](docs/benchmark.md) measures the latency and the time to first token that Tollgate adds over a fake provider with realistic delays. Run it with `make bench`.
+
 ## What the benchmark measures
 
 | Metric | Definition |
@@ -86,7 +88,7 @@ duration: 15s measured after 3s warmup, for each scenario
 ```
 
 The binaries are from commit `c367f67`. At the time of the run, the only uncommitted change was the `CHANGELOG.md` entry of this benchmark, so the code is the same as the commit.
-The results do not include the changes after that commit, for example runaway agent detection, which is now on by default. Run `make bench` to measure the current code.
+The results do not include the changes after that commit, for example runaway agent detection, which is now on by default. Run `make bench-litellm` to measure the current code.
 
 The machine is a desktop computer. Other processes ran on it during the benchmark, and the CPU governor was `powersave`. Turbo boost was on. The CPU sets keep the proxy off the CPUs of the mock upstream and the load generator, but other processes could use any CPU.
 
@@ -222,7 +224,7 @@ Prerequisites:
 2. Run the benchmark:
 
    ```sh
-   make bench
+   make bench-litellm
    ```
 
    The script builds Tollgate, the fake provider and the load generator. It installs LiteLLM into `bench/.work` from the locked file [`bench/litellm/requirements.txt`](bench/litellm/requirements.txt), and it checks the hash of each package. Then it runs each target and each scenario. A full run takes approximately 10 min.
