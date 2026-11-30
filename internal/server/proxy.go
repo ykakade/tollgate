@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -571,7 +572,20 @@ func (s *Server) readBody(w http.ResponseWriter, r *http.Request) ([]byte, error
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxBody))
+	limited := http.MaxBytesReader(w, r.Body, s.maxBody)
+	var body []byte
+	var err error
+	// Bound the allocation based on the client-supplied length. Small
+	// bodies fit in io.ReadAll's initial buffer.
+	const maxBodyPreallocation = 256 << 10
+	if n := r.ContentLength; n > bytes.MinRead && n <= s.maxBody && n <= maxBodyPreallocation {
+		var buf bytes.Buffer
+		buf.Grow(int(n) + bytes.MinRead)
+		_, err = buf.ReadFrom(limited)
+		body = buf.Bytes()
+	} else {
+		body, err = io.ReadAll(limited)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read request body: %w", err)
 	}
