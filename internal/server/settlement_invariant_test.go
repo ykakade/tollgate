@@ -3,10 +3,14 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ykakade/tollgate/internal/budget"
+	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
+	"github.com/ykakade/tollgate/internal/router"
 )
 
 type settlementPanicWriter struct {
@@ -75,5 +79,50 @@ func TestInputOnlyStreamChargeAtEOFInvariant(t *testing.T) {
 	}
 	if got := waitEvents(t, events, 2)[0]; got.CostMicroUSD != want || got.InputTokens != 3 || got.OutputTokens != 1 {
 		t.Errorf("usage = %+v, want charge %d with the reported tokens", got, want)
+	}
+}
+
+type probePanicWriter struct{ *httptest.ResponseRecorder }
+
+func (*probePanicWriter) Write([]byte) (int, error) { panic("during probe") }
+
+func TestPanicDuringStreamReleasesProbeAndGaugeInvariant(t *testing.T) {
+	e := newEnv(t, fixed(nil, http.StatusOK, "text/event-stream", anthropicStream), setup{})
+	now := testNow
+	e.srv.router = router.New(router.Settings{
+		Now:          func() time.Time { return now },
+		MinRequests:  1,
+		FailureRatio: 1,
+		OpenFor:      time.Second,
+	})
+	key := e.srv.routes[routeKey{config.APIAnthropic, "claude-test"}].all.keys[0]
+	ticket, blocked := e.srv.router.Allow(key)
+	if blocked != router.NotBlocked {
+		t.Fatal("closed breaker refused first attempt")
+	}
+	e.srv.router.Report(ticket, router.Failure)
+	if got := e.srv.router.State(key); got != router.Open {
+		t.Fatalf("breaker = %v, want open", got)
+	}
+	now = now.Add(time.Second)
+	body := `{"model":"claude-test","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	func() {
+		defer func() {
+			if got := recover(); got != "during probe" {
+				t.Errorf("handler panic = %v, want a panic during the half-open attempt", got)
+			}
+		}()
+		e.srv.Handler().ServeHTTP(&probePanicWriter{httptest.NewRecorder()}, e.request(t.Context(), "/v1/messages", body))
+	}()
+	ticket, blocked = e.srv.router.Allow(key)
+	if blocked != router.NotBlocked {
+		t.Errorf("next probe blocked with reason %v after panic", blocked)
+	}
+	e.srv.router.Report(ticket, router.Neutral)
+
+	w := httptest.NewRecorder()
+	e.srv.metrics.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(w.Body.String(), "\ntollgate_active_streams 0\n") {
+		t.Error("active stream gauge did not return to 0 after panic")
 	}
 }
