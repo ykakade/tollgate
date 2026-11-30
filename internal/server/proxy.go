@@ -379,12 +379,14 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 		return
 	}
 	lctx, span := s.tracer.Start(ctx, "limit check")
-	adm, ok := s.admit(lctx, x, f)
+	adm := s.admit(lctx, x, f)
+	if adm != nil {
+		defer s.settle(ctx, x, adm)
+	}
 	span.End()
-	if !ok {
+	if adm == nil {
 		return
 	}
-	defer s.settle(ctx, x, adm)
 	defer x.flush()
 	f.cut = s.roomOf(x, adm)
 	f.prices = adm.prices

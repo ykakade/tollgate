@@ -90,7 +90,7 @@ func (a *admission) reserved(j int) int64 {
 // limit, admit changes the route of f to the cheaper route (ADR 0035). If
 // the request cannot continue, admit sends the error response and returns
 // false.
-func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, bool) {
+func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (admitted *admission) {
 	tenant := x.identity.TenantID
 	tp := s.tenants[tenant]
 	now := s.now()
@@ -101,13 +101,20 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 	a, req := s.newAdmission(x, f.ep, tp, f.list, f.pre, bodyLen, now)
 	if !a.counted() {
 		a.decision.Allowed = true
-		return a, true
+		return a
 	}
 
+	// Until the caller receives the admission, this function owns its
+	// settlement. Header and downgrade reporting can panic after Admit.
+	defer func() {
+		if admitted == nil && a.decision.Allowed {
+			s.settle(ctx, x, a)
+		}
+	}()
 	d, err := s.store.Admit(ctx, req)
 	if err != nil {
 		s.storeDown(x, err)
-		return nil, false
+		return nil
 	}
 	a.decision = d
 	if alt := s.downgradeRoute(f.ep, tp, f.rt); alt != nil {
@@ -127,12 +134,13 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 			bd, err := s.store.Admit(ctx, req)
 			if err != nil {
 				s.storeDown(x, err)
-				return nil, false
+				return nil
 			}
 			if bd.Allowed {
-				s.downgrade(ctx, x, f, alt, a.used[j], d.Spend[j], downgradeNoBudget)
+				used, spend := a.used[j], d.Spend[j]
 				b.decision = bd
 				a, d = b, bd
+				s.downgrade(ctx, x, f, alt, used, spend, downgradeNoBudget)
 			}
 		}
 	}
@@ -144,7 +152,7 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 	setDowngradeHeader(x)
 	if d.Allowed {
 		s.warnSoftBudgets(ctx, x, a)
-		return a, true
+		return a
 	}
 	switch {
 	case d.DeniedRate >= 0:
@@ -176,7 +184,7 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 		x.fail(http.StatusPaymentRequired, budgetMessage(x, b, d.Spend[d.DeniedBudget]), 0)
 		s.checkBudgets(ctx, x, a, d.Spend, d.DeniedBudget)
 	}
-	return nil, false
+	return nil
 }
 
 // budgetMessage returns the message of the 402 response when the hard
