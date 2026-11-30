@@ -94,6 +94,9 @@ func (s *Server) admit(ctx context.Context, x *exchange, f *flow) (*admission, b
 	tenant := x.identity.TenantID
 	tp := s.tenants[tenant]
 	now := s.now()
+	if month := budget.MonthPeriod(now); month != budget.MonthPeriod(x.start) {
+		x.budgetMonth = month
+	}
 	bodyLen := len(f.bodies[0])
 	a, req := s.newAdmission(x, f.ep, tp, f.list, f.pre, bodyLen, now)
 	if !a.counted() {
@@ -374,6 +377,7 @@ func (x *exchange) event() usage.Event {
 		ReasoningTokens:    x.usage.ReasoningTokens,
 		UsageEstimated:     x.estimated,
 		CostMicroUSD:       x.cost,
+		BudgetMonth:        x.budgetMonth,
 		DurationMs:         time.Since(x.start).Milliseconds(),
 		OverheadUs:         x.overhead.Microseconds(),
 		SessionDerived:     x.sessionDerived,

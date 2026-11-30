@@ -175,10 +175,14 @@ func readSpend(r io.Reader, now time.Time, window time.Duration) (Spend, error) 
 			s.Last = e.TS
 		}
 	}
-	y, m, _ := now.UTC().Date()
+	month := now.UTC().Format("2006-01")
 	var err error
 	sp.Events, sp.Bad, err = scan(r, func(e *Event) {
-		if ey, em, _ := e.TS.UTC().Date(); ey == y && em == m {
+		period := e.BudgetMonth
+		if period == "" {
+			period = e.TS.UTC().Format("2006-01")
+		}
+		if period == month {
 			sp.Month[e.TenantID] += e.CostMicroUSD
 			if e.KeyID != "" {
 				sp.KeyMonth[e.TenantID+"/"+e.KeyID] += e.CostMicroUSD

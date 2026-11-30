@@ -130,6 +130,8 @@ type exchange struct {
 	mapping *redact.Mapping
 	// cost is the cost of the request in micro-USD.
 	cost int64
+	// budgetMonth is the UTC admission month if it differs from the start month.
+	budgetMonth string
 	// limitHeader holds the rate limit headers of the response.
 	limitHeader http.Header
 	// denied is the limit that stopped the request, for the access log.
