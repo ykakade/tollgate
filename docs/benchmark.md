@@ -92,13 +92,13 @@ loadgen cpus: 14-19
 duration: 20s measured after 3s warmup, for each scenario and target
 ```
 
-The local changes were the new load generator files in `bench/`. The Tollgate code is the code of commit `2b5a6cd`.
+The local changes were the new load generator files in [`bench/`](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench). The Tollgate code is the code of commit `2b5a6cd`.
 
 Tollgate had 4 physical cores (CPUs 0, 2, 4 and 6, without their hyper-thread siblings). The fake provider and the load generator had other CPUs, so they did not take CPU time from Tollgate. The machine is a desktop computer, and other processes ran during the run.
 
 ## Results
 
-These are the results of one run. The raw results are in [`testdata/bench/results.jsonl`](../testdata/bench/results.jsonl), one JSON line for each target and scenario. All the tables are in [`testdata/bench/report.md`](../testdata/bench/report.md). `go run ./bench/loadgen report -in testdata/bench/results.jsonl` makes them again from the JSON lines.
+These are the results of one run. The raw results are in [`testdata/bench/results.jsonl`](../testdata/bench/results.jsonl), one JSON line for each target and scenario. All the tables are in [`testdata/bench/report.md`](../testdata/bench/report.md). The `report` command of the [load generator](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench/loadgen) made them from the JSON lines.
 
 Added by Tollgate, in milliseconds:
 
