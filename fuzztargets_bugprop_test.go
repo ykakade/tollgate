@@ -37,7 +37,7 @@ func TestMakeFuzzRunsEachFuzzTarget(t *testing.T) {
 		if !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		b, err := os.ReadFile(path) //nolint:gosec // A file of the repository.
+		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}

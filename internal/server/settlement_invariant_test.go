@@ -121,7 +121,7 @@ func TestPanicDuringStreamReleasesProbeAndGaugeInvariant(t *testing.T) {
 	e.srv.router.Report(ticket, router.Neutral)
 
 	w := httptest.NewRecorder()
-	e.srv.metrics.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	e.srv.metrics.Handler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 	if !strings.Contains(w.Body.String(), "\ntollgate_active_streams 0\n") {
 		t.Error("active stream gauge did not return to 0 after panic")
 	}

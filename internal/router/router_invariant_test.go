@@ -17,11 +17,12 @@ func TestStickyFailoverOrderInvariant(t *testing.T) {
 					r := newRouter(newClock(), Settings{MinRequests: 100})
 					var allowed []int
 					for i, key := range keys {
-						if unavailable&(1<<i) != 0 {
+						switch {
+						case unavailable&(1<<i) != 0:
 							r.CoolDown(key, time.Minute)
-						} else if i == sticky {
+						case i == sticky:
 							allowed = append([]int{i}, allowed...)
-						} else {
+						default:
 							allowed = append(allowed, i)
 						}
 					}
