@@ -41,6 +41,8 @@ var (
 // one relay keeps for a slow client.
 const bufferSize = 32 << 10
 
+var copyBuffers = sync.Pool{New: func() any { return new([bufferSize]byte) }}
+
 // Timeouts are the four timeouts of an attempt.
 type Timeouts struct {
 	Connect    time.Duration
@@ -160,7 +162,9 @@ func (a *Attempt) fire() {
 func (a *Attempt) Copy(w http.ResponseWriter, body io.Reader, meter io.Writer) (int64, error) {
 	rc := http.NewResponseController(w)
 	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
-	buf := make([]byte, bufferSize)
+	buffer := copyBuffers.Get().(*[bufferSize]byte)
+	defer copyBuffers.Put(buffer)
+	buf := buffer[:]
 	var written int64
 	for {
 		if !a.firstByte.IsZero() {
