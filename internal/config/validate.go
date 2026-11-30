@@ -3,12 +3,13 @@ package config
 import (
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -257,12 +258,7 @@ func (v *validator) validateTelemetry(t *Telemetry) {
 }
 
 func (v *validator) validateProviders(providers map[string]Provider) {
-	names := make([]string, 0, len(providers))
-	for name := range providers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(providers)) {
 		p := providers[name]
 		if !nameRE.MatchString(name) {
 			v.add(v.line("providers", name), "The provider name %q is not valid. Use letters, digits, \".\", \"_\" and \"-\", with 64 characters or fewer.", name)
@@ -627,12 +623,7 @@ func (v *validator) validateDowngrades(tenants []Tenant, routes []Route) {
 		for _, m := range t.Models {
 			allowed[m] = true
 		}
-		from := make([]string, 0, len(d.Models))
-		for m := range d.Models {
-			from = append(from, m)
-		}
-		sort.Strings(from)
-		for _, m := range from {
+		for _, m := range slices.Sorted(maps.Keys(d.Models)) {
 			to := d.Models[m]
 			line := v.line("tenants", i, "downgrade", "models", m)
 			switch {
