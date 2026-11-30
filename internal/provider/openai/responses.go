@@ -2,9 +2,7 @@ package openai
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 
 	"github.com/ykakade/tollgate/internal/provider"
 	"github.com/ykakade/tollgate/internal/sse"
@@ -12,33 +10,14 @@ import (
 
 // responsesUsage holds the usage fields of the Responses API.
 type responsesUsage struct {
-	InputTokens        int64 `json:"input_tokens"`
-	OutputTokens       int64 `json:"output_tokens"`
-	InputTokensDetails *struct {
-		CachedTokens int64 `json:"cached_tokens"`
-	} `json:"input_tokens_details"`
-	OutputTokensDetails *struct {
-		ReasoningTokens int64 `json:"reasoning_tokens"`
-	} `json:"output_tokens_details"`
+	InputTokens         int64          `json:"input_tokens"`
+	OutputTokens        int64          `json:"output_tokens"`
+	InputTokensDetails  *inputDetails  `json:"input_tokens_details"`
+	OutputTokensDetails *outputDetails `json:"output_tokens_details"`
 }
 
-// value returns the usage in Tollgate terms. The Responses API counts
-// cached tokens as part of input_tokens, so InputTokens is input_tokens
-// minus the cached tokens.
 func (u *responsesUsage) value() provider.Usage {
-	var cached, reasoning int64
-	if u.InputTokensDetails != nil {
-		cached = u.InputTokensDetails.CachedTokens
-	}
-	if u.OutputTokensDetails != nil {
-		reasoning = u.OutputTokensDetails.ReasoningTokens
-	}
-	return provider.Usage{
-		InputTokens:     max(u.InputTokens-cached, 0),
-		OutputTokens:    u.OutputTokens,
-		CacheReadTokens: cached,
-		ReasoningTokens: reasoning,
-	}
+	return normalizeUsage(u.InputTokens, u.OutputTokens, u.InputTokensDetails, u.OutputTokensDetails)
 }
 
 // responseObject holds the fields of a Responses API response object that
@@ -67,16 +46,7 @@ func (m *ResponsesStreamMeter) Write(p []byte) (int, error) { return m.write(p, 
 var responseKey = []byte(`"response"`)
 
 func (m *ResponsesStreamMeter) event(e sse.Event) {
-	if m.err != nil {
-		return
-	}
-	// The Responses API sends no [DONE] event, but some servers that copy
-	// the Chat Completions format do.
-	if bytes.Equal(e.Data, done) {
-		return
-	}
-	if !jsontext.Value(e.Data).IsValid() {
-		m.err = fmt.Errorf("%w: the data of an event is not JSON", provider.ErrMalformed)
+	if !m.accepts(e.Data) {
 		return
 	}
 	if m.track && bytes.Contains(e.Data, deltaKey) {

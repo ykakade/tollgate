@@ -32,30 +32,36 @@ func New(baseURL, apiKey string, rt http.RoundTripper) (*provider.HTTPAdapter, e
 }
 
 type usage struct {
-	PromptTokens        int64 `json:"prompt_tokens"`
-	CompletionTokens    int64 `json:"completion_tokens"`
-	PromptTokensDetails *struct {
-		CachedTokens int64 `json:"cached_tokens"`
-	} `json:"prompt_tokens_details"`
-	CompletionTokensDetails *struct {
-		ReasoningTokens int64 `json:"reasoning_tokens"`
-	} `json:"completion_tokens_details"`
+	PromptTokens            int64          `json:"prompt_tokens"`
+	CompletionTokens        int64          `json:"completion_tokens"`
+	PromptTokensDetails     *inputDetails  `json:"prompt_tokens_details"`
+	CompletionTokensDetails *outputDetails `json:"completion_tokens_details"`
 }
 
-// value returns the usage in Tollgate terms. OpenAI counts cached tokens as
-// part of prompt_tokens, so InputTokens is prompt_tokens minus the cached
-// tokens.
 func (u *usage) value() provider.Usage {
+	return normalizeUsage(u.PromptTokens, u.CompletionTokens, u.PromptTokensDetails, u.CompletionTokensDetails)
+}
+
+type inputDetails struct {
+	CachedTokens int64 `json:"cached_tokens"`
+}
+
+type outputDetails struct {
+	ReasoningTokens int64 `json:"reasoning_tokens"`
+}
+
+// normalizeUsage subtracts cached tokens from the input total in both APIs.
+func normalizeUsage(input, output int64, in *inputDetails, out *outputDetails) provider.Usage {
 	var cached, reasoning int64
-	if u.PromptTokensDetails != nil {
-		cached = u.PromptTokensDetails.CachedTokens
+	if in != nil {
+		cached = in.CachedTokens
 	}
-	if u.CompletionTokensDetails != nil {
-		reasoning = u.CompletionTokensDetails.ReasoningTokens
+	if out != nil {
+		reasoning = out.ReasoningTokens
 	}
 	return provider.Usage{
-		InputTokens:     max(u.PromptTokens-cached, 0),
-		OutputTokens:    u.CompletionTokens,
+		InputTokens:     max(input-cached, 0),
+		OutputTokens:    output,
 		CacheReadTokens: cached,
 		ReasoningTokens: reasoning,
 	}
@@ -139,12 +145,20 @@ var (
 
 var done = []byte("[DONE]")
 
-func (m *StreamMeter) event(e sse.Event) {
-	if m.err != nil {
-		return
+// accepts skips [DONE], including on Responses-compatible servers that send it.
+func (m *streamState) accepts(data []byte) bool {
+	if m.err != nil || bytes.Equal(data, done) {
+		return false
 	}
-	if !bytes.Equal(e.Data, done) && !jsontext.Value(e.Data).IsValid() {
+	if !jsontext.Value(data).IsValid() {
 		m.err = fmt.Errorf("%w: the data of an event is not JSON", provider.ErrMalformed)
+		return false
+	}
+	return true
+}
+
+func (m *StreamMeter) event(e sse.Event) {
+	if !m.accepts(e.Data) {
 		return
 	}
 	if m.track && bytes.Contains(e.Data, deltaKey) {
