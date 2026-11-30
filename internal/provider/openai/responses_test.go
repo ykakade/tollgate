@@ -52,6 +52,7 @@ func TestResponsesStreamMeterIncompleteAndFailed(t *testing.T) {
 func TestResponsesStreamMeterNoUsage(t *testing.T) {
 	m := NewResponsesStreamMeter()
 	stream := `data: {"type":"response.created","response":{"usage":null}}` + "\n\n" +
+		`data: {"type":"response.queued","response":null}` + "\n\n" +
 		`data: {"type":"response.output_text.delta","delta":"x"}` + "\n\ndata: [DONE]\n\n"
 	if _, err := m.Write([]byte(stream)); err != nil {
 		t.Fatal(err)
@@ -63,7 +64,7 @@ func TestResponsesStreamMeterNoUsage(t *testing.T) {
 
 func TestResponsesStreamMeterMalformed(t *testing.T) {
 	for _, tt := range []struct{ name, stream string }{
-		{"data not json", "event: response.created\ndata: {\"type\":\n\n"},
+		{"data not json", "event: response.created\ndata: {\"type\":\n\ndata: {\n\n"},
 		{"event too large", "data: " + strings.Repeat("x", maxEventBytes+1)},
 	} {
 		m := NewResponsesStreamMeter()

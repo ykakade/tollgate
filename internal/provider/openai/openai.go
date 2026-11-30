@@ -61,9 +61,9 @@ func (u *usage) value() provider.Usage {
 	}
 }
 
-// StreamMeter reads the usage of a Chat Completions stream. With
-// stream_options.include_usage, the last chunk before [DONE] has the usage.
-type StreamMeter struct {
+// streamState is the state and the methods that StreamMeter and
+// ResponsesStreamMeter share.
+type streamState struct {
 	parser *sse.Parser
 	u      provider.Usage
 	seen   bool
@@ -75,17 +75,11 @@ type StreamMeter struct {
 	outBytes int64
 }
 
-// NewStreamMeter returns a new StreamMeter.
-func NewStreamMeter() *StreamMeter {
-	return &StreamMeter{parser: sse.NewParser(maxEventBytes)}
-}
-
-// Write implements provider.Meter. An event that is too large, or an
-// event with data that is not JSON, is an error that wraps
-// provider.ErrMalformed.
-func (m *StreamMeter) Write(p []byte) (int, error) {
+// write feeds p to the parser, which calls event for each event. An event
+// that is too large is an error that wraps provider.ErrMalformed.
+func (m *streamState) write(p []byte, event func(sse.Event)) (int, error) {
 	if m.err == nil {
-		if err := m.parser.Feed(p, m.event); err != nil && m.err == nil {
+		if err := m.parser.Feed(p, event); err != nil && m.err == nil {
 			m.err = fmt.Errorf("%w: %w", provider.ErrMalformed, err)
 		}
 	}
@@ -94,6 +88,49 @@ func (m *StreamMeter) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+// TrackOutput makes the meter count the output of the stream, for Running.
+// Call it before the first Write.
+func (m *streamState) TrackOutput() { m.track = true }
+
+// Running returns the usage of the stream so far. Before the usage
+// arrives, the output tokens are an estimate from the bytes of the output
+// deltas, with the ratio of provider.BytesPerToken. The bool is true if
+// the usage arrived, so the input usage is known.
+func (m *streamState) Running() (provider.Usage, bool) {
+	u := m.u
+	u.OutputTokens = max(u.OutputTokens, provider.TokensForBytes(m.outBytes))
+	return u, m.seen
+}
+
+// Model returns the model that the stream names, or "".
+func (m *streamState) Model() string {
+	return m.model
+}
+
+// Usage implements provider.Meter.
+func (m *streamState) Usage() (provider.Usage, bool) {
+	return m.u, m.seen
+}
+
+// AtBoundary reports whether the stream so far ends between two events.
+func (m *streamState) AtBoundary() bool {
+	return m.parser.AtBoundary()
+}
+
+// StreamMeter reads the usage of a Chat Completions stream. With
+// stream_options.include_usage, the last chunk before [DONE] has the usage.
+type StreamMeter struct{ streamState }
+
+// NewStreamMeter returns a new StreamMeter.
+func NewStreamMeter() *StreamMeter {
+	return &StreamMeter{streamState{parser: sse.NewParser(maxEventBytes)}}
+}
+
+// Write implements provider.Meter. An event that is too large, or an
+// event with data that is not JSON, is an error that wraps
+// provider.ErrMalformed.
+func (m *StreamMeter) Write(p []byte) (int, error) { return m.write(p, m.event) }
 
 var (
 	usageKey = []byte(`"usage"`)
@@ -147,35 +184,6 @@ func (m *StreamMeter) event(e sse.Event) {
 		m.seen = true
 		m.model = v.Model
 	}
-}
-
-// TrackOutput makes the meter count the output of the stream, for Running.
-// Call it before the first Write.
-func (m *StreamMeter) TrackOutput() { m.track = true }
-
-// Running returns the usage of the stream so far. Before the usage chunk,
-// the output tokens are an estimate from the bytes of the output deltas,
-// with the ratio of provider.BytesPerToken. The bool is true if the usage
-// chunk arrived, so the input usage is known.
-func (m *StreamMeter) Running() (provider.Usage, bool) {
-	u := m.u
-	u.OutputTokens = max(u.OutputTokens, provider.TokensForBytes(m.outBytes))
-	return u, m.seen
-}
-
-// Model returns the model that the usage chunk names, or "".
-func (m *StreamMeter) Model() string {
-	return m.model
-}
-
-// Usage implements provider.Meter.
-func (m *StreamMeter) Usage() (provider.Usage, bool) {
-	return m.u, m.seen
-}
-
-// AtBoundary reports whether the stream so far ends between two events.
-func (m *StreamMeter) AtBoundary() bool {
-	return m.parser.AtBoundary()
 }
 
 // NewBodyMeter returns a meter for a Chat Completions response that is not

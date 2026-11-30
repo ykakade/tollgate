@@ -51,37 +51,17 @@ type responseObject struct {
 // ResponsesStreamMeter reads the usage of a Responses API event stream.
 // The last event, response.completed, response.incomplete or
 // response.failed, has the response object with its usage.
-type ResponsesStreamMeter struct {
-	parser *sse.Parser
-	u      provider.Usage
-	seen   bool
-	model  string
-	err    error
-	// track is true if the meter counts the bytes of the output deltas,
-	// and outBytes is that count.
-	track    bool
-	outBytes int64
-}
+type ResponsesStreamMeter struct{ streamState }
 
 // NewResponsesStreamMeter returns a new ResponsesStreamMeter.
 func NewResponsesStreamMeter() *ResponsesStreamMeter {
-	return &ResponsesStreamMeter{parser: sse.NewParser(maxEventBytes)}
+	return &ResponsesStreamMeter{streamState{parser: sse.NewParser(maxEventBytes)}}
 }
 
 // Write implements provider.Meter. An event that is too large, or an
 // event with data that is not JSON, is an error that wraps
 // provider.ErrMalformed.
-func (m *ResponsesStreamMeter) Write(p []byte) (int, error) {
-	if m.err == nil {
-		if err := m.parser.Feed(p, m.event); err != nil && m.err == nil {
-			m.err = fmt.Errorf("%w: %w", provider.ErrMalformed, err)
-		}
-	}
-	if m.err != nil {
-		return 0, m.err
-	}
-	return len(p), nil
-}
+func (m *ResponsesStreamMeter) Write(p []byte) (int, error) { return m.write(p, m.event) }
 
 // responseKey is in the data of each event that has a response object.
 var responseKey = []byte(`"response"`)
@@ -126,35 +106,6 @@ func (m *ResponsesStreamMeter) event(e sse.Event) {
 		m.u = v.Response.Usage.value()
 		m.seen = true
 	}
-}
-
-// TrackOutput makes the meter count the output of the stream, for Running.
-// Call it before the first Write.
-func (m *ResponsesStreamMeter) TrackOutput() { m.track = true }
-
-// Running returns the usage of the stream so far. Before the last event,
-// the output tokens are an estimate from the bytes of the output deltas,
-// with the ratio of provider.BytesPerToken. The bool is true if the last
-// event arrived, so the input usage is known.
-func (m *ResponsesStreamMeter) Running() (provider.Usage, bool) {
-	u := m.u
-	u.OutputTokens = max(u.OutputTokens, provider.TokensForBytes(m.outBytes))
-	return u, m.seen
-}
-
-// Model returns the model of the response object in the stream, or "".
-func (m *ResponsesStreamMeter) Model() string {
-	return m.model
-}
-
-// Usage implements provider.Meter.
-func (m *ResponsesStreamMeter) Usage() (provider.Usage, bool) {
-	return m.u, m.seen
-}
-
-// AtBoundary reports whether the stream so far ends between two events.
-func (m *ResponsesStreamMeter) AtBoundary() bool {
-	return m.parser.AtBoundary()
 }
 
 // NewResponsesBodyMeter returns a meter for a Responses API response that

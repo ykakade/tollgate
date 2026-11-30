@@ -43,6 +43,11 @@ func TestBodyMeter(t *testing.T) {
 	if want := (provider.Usage{InputTokens: 9, OutputTokens: 3}); !ok || got != want {
 		t.Errorf("Usage() = %+v, %v, want %+v", got, ok, want)
 	}
+	bad := NewBodyMeter()
+	_, _ = bad.Write([]byte(`{"usage":`))
+	if _, ok := bad.Usage(); ok {
+		t.Error("a body that is not JSON has usage")
+	}
 }
 
 func TestNewSetsBearer(t *testing.T) {
@@ -67,7 +72,7 @@ func TestNewSetsBearer(t *testing.T) {
 
 func TestStreamMeterMalformed(t *testing.T) {
 	for _, tt := range []struct{ name, stream string }{
-		{"data not json", "data: {\"id\":\"c\"}\n\ndata: {\"id\":\n\n"},
+		{"data not json", "data: {\"id\":\"c\"}\n\ndata: {\"id\":\n\ndata: {\n\n"},
 		{"event too large", "data: " + strings.Repeat("x", maxEventBytes+1)},
 	} {
 		m := NewStreamMeter()
