@@ -43,6 +43,8 @@ type Event struct {
 	// UsageEstimated is true if the provider sent no usage.
 	UsageEstimated bool  `json:"usage_estimated"`
 	CostMicroUSD   int64 `json:"cost_micro_usd"`
+	// BudgetMonth records the admission period when it differs from the UTC month of TS.
+	BudgetMonth string `json:"budget_month,omitempty"`
 	// TTFTMs is nil if no byte of the response arrived.
 	TTFTMs     *int64 `json:"ttft_ms"`
 	DurationMs int64  `json:"duration_ms"`

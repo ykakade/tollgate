@@ -104,7 +104,10 @@ func (m *Memory) Settle(_ context.Context, s *Settlement) error {
 		}
 	}
 	for _, a := range s.Budgets {
-		m.add(a.Key, a.Delta, a.TTL, now)
+		// As in Redis, a change of 0 keeps the lifetime of the counter.
+		if a.Delta != 0 {
+			m.add(a.Key, a.Delta, a.TTL, now)
+		}
 	}
 	if e := s.Sticky; e != nil {
 		m.items[e.Key] = item{v: e.Value, expires: now.Add(e.TTL)}

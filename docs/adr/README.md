@@ -47,6 +47,7 @@ Each record has a number, a status, and a date. To change a decision, write a ne
 | [0038](0038-cache-aware-reservations.md) | Price the input estimate with the cache ratio of the session | Accepted |
 | [0039](0039-early-stop-charge.md) | Charge the exact input of a stream that stops early | Accepted |
 | [0040](0040-runaway-openai.md) | Guess OpenAI tool failures from the result, and check Responses API requests | Accepted |
+| [0041](0041-invariants.md) | Invariants | Accepted |
 
 ## Template
 
