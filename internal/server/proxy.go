@@ -532,12 +532,22 @@ func (w *responseStartWriter) commit() {
 		w.started = true
 		h := w.Header()
 		provider.CopyResponseHeader(h, w.header)
-		h.Set("X-Request-Id", w.x.id)
-		h.Set("X-Tollgate-Provider", w.x.provider)
-		h.Set("X-Tollgate-Model", w.x.providerModel)
-		h.Set("X-Tollgate-Attempts", strconv.Itoa(w.x.attempts))
-		h.Set("X-Tollgate-Overhead-Ms", strconv.FormatFloat(float64(w.x.overhead)/float64(time.Millisecond), 'f', 3, 64))
-		h.Set("X-Tollgate-Cache", w.x.cacheLabel())
+		// Allocate the singleton values together. Cap each slice so
+		// appending another value cannot overwrite the next header.
+		values := [...]string{
+			w.x.id,
+			w.x.provider,
+			w.x.providerModel,
+			strconv.Itoa(w.x.attempts),
+			strconv.FormatFloat(float64(w.x.overhead)/float64(time.Millisecond), 'f', 3, 64),
+			w.x.cacheLabel(),
+		}
+		h["X-Request-Id"] = values[0:1:1]
+		h["X-Tollgate-Provider"] = values[1:2:2]
+		h["X-Tollgate-Model"] = values[2:3:3]
+		h["X-Tollgate-Attempts"] = values[3:4:4]
+		h["X-Tollgate-Overhead-Ms"] = values[4:5:5]
+		h["X-Tollgate-Cache"] = values[5:6:6]
 		if w.x.mapping.Len() > 0 {
 			// The restored values change the length of the body.
 			h.Del("Content-Length")

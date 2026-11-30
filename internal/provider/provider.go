@@ -190,21 +190,29 @@ func ForwardHeader(h http.Header) http.Header {
 	return out
 }
 
-// CopyResponseHeader adds the provider response headers in src to dst,
-// without the hop-by-hop headers and cookies.
-func CopyResponseHeader(dst, src http.Header) {
-	skip := make(map[string]bool)
+var responseDrop = func() map[string]bool {
+	skip := make(map[string]bool, len(hopHeaders)+1)
 	for _, k := range hopHeaders {
 		skip[k] = true
 	}
-	for _, v := range src.Values("Connection") {
-		for f := range strings.SplitSeq(v, ",") {
-			skip[textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(f))] = true
+	skip["Set-Cookie"] = true
+	return skip
+}()
+
+// CopyResponseHeader adds the provider response headers in src to dst,
+// without the hop-by-hop headers and cookies.
+func CopyResponseHeader(dst, src http.Header) {
+	var connectionDrop map[string]bool
+	if values := src.Values("Connection"); len(values) > 0 {
+		connectionDrop = make(map[string]bool)
+		for _, v := range values {
+			for f := range strings.SplitSeq(v, ",") {
+				connectionDrop[textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(f))] = true
+			}
 		}
 	}
-	skip["Set-Cookie"] = true
 	for k, vv := range src {
-		if !skip[k] {
+		if !responseDrop[k] && !connectionDrop[k] {
 			dst[k] = append(dst[k], vv...)
 		}
 	}
