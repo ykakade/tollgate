@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -168,68 +169,69 @@ func (x *exchange) fail(status int, message string, retryAfter int) {
 // finish writes the access log line. It never logs headers or bodies (ADR
 // 0010).
 func (s *Server) finish(ctx context.Context, x *exchange) {
-	args := []any{
-		"request_id", x.id,
-		"method", x.r.Method,
-		"path", x.r.URL.Path,
-		"status", x.status,
-		"duration_ms", time.Since(x.start).Milliseconds(),
-	}
+	attrs := make([]slog.Attr, 0, 35)
+	attrs = append(attrs,
+		slog.String("request_id", x.id),
+		slog.String("method", x.r.Method),
+		slog.String("path", x.r.URL.Path),
+		slog.Int("status", x.status),
+		slog.Int64("duration_ms", time.Since(x.start).Milliseconds()),
+	)
 	if x.identity.TenantID != "" {
-		args = append(args, "tenant_id", x.identity.TenantID, "key_id", x.identity.KeyID)
+		attrs = append(attrs, slog.String("tenant_id", x.identity.TenantID), slog.String("key_id", x.identity.KeyID))
 	}
 	if x.session != "" {
-		args = append(args, "session_id", x.session, "session_derived", x.sessionDerived)
+		attrs = append(attrs, slog.String("session_id", x.session), slog.Bool("session_derived", x.sessionDerived))
 	}
 	if x.routeModel != "" {
-		args = append(args, "api", string(x.api), "route_model", x.routeModel, "stream", x.stream, "cache", x.cacheLabel())
+		attrs = append(attrs, slog.String("api", string(x.api)), slog.String("route_model", x.routeModel), slog.Bool("stream", x.stream), slog.String("cache", x.cacheLabel()))
 	}
 	if x.mapping.Len() > 0 {
-		args = append(args, "redacted", x.mapping.Len())
+		attrs = append(attrs, slog.Int("redacted", x.mapping.Len()))
 	}
 	if x.switched {
-		args = append(args, "target_switched", true, "cache_loss_micro_usd", x.cacheLoss)
+		attrs = append(attrs, slog.Bool("target_switched", true), slog.Int64("cache_loss_micro_usd", x.cacheLoss))
 	}
 	if x.cutoff {
-		args = append(args, "budget_cutoff", true)
+		attrs = append(attrs, slog.Bool("budget_cutoff", true))
 	}
 	if x.downgradedTo != "" {
-		args = append(args, "downgraded_to", x.downgradedTo)
+		attrs = append(attrs, slog.String("downgraded_to", x.downgradedTo))
 	}
 	if x.attempts > 0 {
-		args = append(args,
-			"provider", x.provider,
-			"provider_model", x.providerModel,
-			"attempts", x.attempts,
-			"overhead_us", x.overhead.Microseconds(),
-			"bytes_in", x.bytesIn,
-			"bytes_out", x.bytesOut,
+		attrs = append(attrs,
+			slog.String("provider", x.provider),
+			slog.String("provider_model", x.providerModel),
+			slog.Int("attempts", x.attempts),
+			slog.Int64("overhead_us", x.overhead.Microseconds()),
+			slog.Int("bytes_in", x.bytesIn),
+			slog.Int64("bytes_out", x.bytesOut),
 		)
 	}
 	if x.usageKnown {
-		args = append(args,
-			"input_tokens", x.usage.InputTokens,
-			"output_tokens", x.usage.OutputTokens,
-			"cache_read_tokens", x.usage.CacheReadTokens,
-			"cache_write_tokens", x.usage.CacheWriteTokens,
-			"reasoning_tokens", x.usage.ReasoningTokens,
-			"usage_estimated", x.estimated,
-			"cost_micro_usd", x.cost,
+		attrs = append(attrs,
+			slog.Int64("input_tokens", x.usage.InputTokens),
+			slog.Int64("output_tokens", x.usage.OutputTokens),
+			slog.Int64("cache_read_tokens", x.usage.CacheReadTokens),
+			slog.Int64("cache_write_tokens", x.usage.CacheWriteTokens),
+			slog.Int64("reasoning_tokens", x.usage.ReasoningTokens),
+			slog.Bool("usage_estimated", x.estimated),
+			slog.Int64("cost_micro_usd", x.cost),
 		)
 	}
 	if x.denied != "" {
-		args = append(args, "denied_by", x.denied)
+		attrs = append(attrs, slog.String("denied_by", x.denied))
 	}
 	if x.ttft >= 0 {
-		args = append(args, "ttft_ms", x.ttft.Milliseconds())
+		attrs = append(attrs, slog.Int64("ttft_ms", x.ttft.Milliseconds()))
 	}
 	if x.upstreamID != "" {
-		args = append(args, "upstream_request_id", x.upstreamID)
+		attrs = append(attrs, slog.String("upstream_request_id", x.upstreamID))
 	}
 	if x.err != nil {
-		args = append(args, "error", x.err.Error())
+		attrs = append(attrs, slog.String("error", x.err.Error()))
 	}
-	s.logger.InfoContext(ctx, "request done", args...)
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "request done", attrs...)
 	if s.usage != nil && x.identity.TenantID != "" && x.routeModel != "" {
 		s.usage.Emit(x.event())
 	}
