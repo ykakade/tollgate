@@ -92,6 +92,9 @@ func (s *Server) forward(ctx context.Context, x *exchange, f *flow) {
 		s.allBlocked(x, f)
 		return
 	}
+	// Report clears the ticket, so only an interrupted attempt is left
+	// for this cleanup.
+	defer f.plan.Report(router.Neutral)
 	for {
 		next, again := s.try(ctx, x, f, i)
 		if !again {
@@ -208,13 +211,13 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	if meter != nil {
 		meterW = meter
 	}
-	if streaming {
-		s.metrics.StreamStarted()
-	}
-	n, copyErr := a.Copy(out, resp.Body, meterW)
-	if streaming {
-		s.metrics.StreamEnded()
-	}
+	n, copyErr := func() (int64, error) {
+		if streaming {
+			s.metrics.StreamStarted()
+			defer s.metrics.StreamEnded()
+		}
+		return a.Copy(out, resp.Body, meterW)
+	}()
 	if held != nil && copyErr == nil {
 		if err := held.finish(x.mapping); err != nil {
 			copyErr = fmt.Errorf("%w: %w", relay.ErrClientWrite, err)
