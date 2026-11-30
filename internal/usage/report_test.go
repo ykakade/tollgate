@@ -89,3 +89,24 @@ func TestIndex(t *testing.T) {
 		t.Errorf("events before To = %+v", got)
 	}
 }
+
+func TestIndexGrowthAndWrap(t *testing.T) {
+	const capacity = 2*indexBlockSize + 37
+	ix := NewIndex(capacity)
+	emitted := 0
+	for _, count := range []int{1, indexBlockSize, indexBlockSize + 1, capacity, capacity + 1, 3*capacity + 1} {
+		for ; emitted < count; emitted++ {
+			ix.Emit(Event{CostMicroUSD: int64(emitted)})
+		}
+		wantLen := min(count, capacity)
+		got := ix.Events(Filter{})
+		if len(got) != wantLen || ix.Len() != wantLen {
+			t.Fatalf("after %d events, got %d events, want %d", count, len(got), wantLen)
+		}
+		for j, e := range got {
+			if want := int64(count - wantLen + j); e.CostMicroUSD != want {
+				t.Fatalf("after %d events, event %d has cost %d, want %d", count, j, e.CostMicroUSD, want)
+			}
+		}
+	}
+}

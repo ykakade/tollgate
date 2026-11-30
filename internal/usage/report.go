@@ -13,26 +13,35 @@ import (
 // queue. Use NewIndex to make one. It is safe for concurrent use.
 type Index struct {
 	mu     sync.RWMutex
-	events []Event // a ring of at most cap events
-	next   int     // the position of the next event when the ring is full
+	blocks [][]Event // allocated as the ring fills, up to limit events
+	size   int
+	limit  int
+	next   int // the position of the next event when the ring is full
 }
+
+const indexBlockSize = 256
 
 // NewIndex returns an index that keeps at most capacity events. When it is
 // full, a new event replaces the oldest event.
 func NewIndex(capacity int) *Index {
-	return &Index{events: make([]Event, 0, max(capacity, 1))}
+	return &Index{limit: max(capacity, 1)}
 }
 
 // Emit adds e to the index. It always returns true.
 func (ix *Index) Emit(e Event) bool {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
-	if len(ix.events) < cap(ix.events) {
-		ix.events = append(ix.events, e)
-		return true
+	pos := ix.next
+	if ix.size < ix.limit {
+		pos = ix.size
+		if pos%indexBlockSize == 0 {
+			ix.blocks = append(ix.blocks, make([]Event, min(indexBlockSize, ix.limit-pos)))
+		}
+		ix.size++
+	} else {
+		ix.next = (ix.next + 1) % ix.size
 	}
-	ix.events[ix.next] = e
-	ix.next = (ix.next + 1) % len(ix.events)
+	ix.blocks[pos/indexBlockSize][pos%indexBlockSize] = e
 	return true
 }
 
@@ -40,7 +49,7 @@ func (ix *Index) Emit(e Event) bool {
 func (ix *Index) Len() int {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
-	return len(ix.events)
+	return ix.size
 }
 
 // Events returns a copy of the events that match f, in the order that the
@@ -49,9 +58,9 @@ func (ix *Index) Events(f Filter) []Event {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 	var out []Event
-	n := len(ix.events)
-	for i := range n {
-		e := &ix.events[(ix.next+i)%n]
+	for i := range ix.size {
+		pos := (ix.next + i) % ix.size
+		e := &ix.blocks[pos/indexBlockSize][pos%indexBlockSize]
 		if f.Match(e) {
 			out = append(out, *e)
 		}
