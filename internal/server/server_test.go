@@ -714,9 +714,9 @@ func TestDrain(t *testing.T) {
 	})
 	e := newEnv(t, upstream, setup{drain: "10s", timeouts: "{connect: 1s, first_token: 5s, idle: 30s, total: 60s}"})
 
-	stop, served, resp := e.serveStream(nil)
+	stop, served, stream := e.serveStream(nil)
 	buf := make([]byte, len(first))
-	if _, err := io.ReadFull(resp.Body, buf); err != nil {
+	if _, err := io.ReadFull(stream, buf); err != nil {
 		t.Fatal(err)
 	}
 
@@ -745,7 +745,7 @@ func TestDrain(t *testing.T) {
 	}
 
 	close(release)
-	restGot, err := io.ReadAll(resp.Body)
+	restGot, err := io.ReadAll(stream)
 	if err != nil || string(restGot) != rest {
 		t.Errorf("rest of the open stream = %q, err %v; want the stream to finish", restGot, err)
 	}
@@ -766,9 +766,9 @@ func TestDrainTimeoutCancelsStreams(t *testing.T) {
 }
 
 // serveStream starts e.srv.Serve on a new listener with force, and opens a
-// stream through it. Cancel stop to start the drain. The error of Serve
-// goes to served.
-func (e *env) serveStream(force <-chan struct{}) (stop context.CancelFunc, served chan error, resp *http.Response) {
+// stream through it. Cancel the context to start the drain. The returned
+// channel receives the error of Serve. The test cleanup closes the stream.
+func (e *env) serveStream(force <-chan struct{}) (context.CancelFunc, <-chan error, io.Reader) {
 	t := e.t
 	t.Helper()
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -777,14 +777,14 @@ func (e *env) serveStream(force <-chan struct{}) (stop context.CancelFunc, serve
 	}
 	e.url = "http://" + ln.Addr().String()
 	ctx, stop := context.WithCancel(t.Context())
-	served = make(chan error, 1)
+	served := make(chan error, 1)
 	go func() { served <- e.srv.Serve(ctx, ln, force) }()
-	resp, err = http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
+	resp, err := http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { resp.Body.Close() })
-	return stop, served, resp
+	return stop, served, resp.Body
 }
 
 // waitServed waits until Serve returns, and fails the test with msg if it
