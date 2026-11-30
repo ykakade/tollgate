@@ -52,9 +52,7 @@ func TestClaudeCodeExampleHoldsSessionBudget(t *testing.T) {
 
 			admitted := 0
 			for range 20 {
-				req := e.request(t.Context(), "/v1/messages", claudeCodeBody)
-				req.Header.Set("X-Tollgate-Session", "my-task")
-				resp, body := e.do(req)
+				resp, body := e.postSession("/v1/messages", "my-task", claudeCodeBody)
 				if resp.StatusCode == http.StatusPaymentRequired {
 					break
 				}
@@ -102,9 +100,7 @@ func TestClaudeCodeExampleParallelCachedTurns(t *testing.T) {
 	cfg.Server.MaxBodyBytes = 4 << 20
 	e := serve(t, up, cfg, key, setup{store: limiter.NewMemory(), now: fixedNow, usage: &capture{}})
 	send := func() int {
-		req := e.request(t.Context(), "/v1/messages", body)
-		req.Header.Set("X-Tollgate-Session", "my-task")
-		resp, got := e.do(req)
+		resp, got := e.postSession("/v1/messages", "my-task", body)
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPaymentRequired {
 			t.Errorf("status %d, body %s", resp.StatusCode, got)
 		}

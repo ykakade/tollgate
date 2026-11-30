@@ -39,14 +39,6 @@ func loopBody(api string, n int, extra ...string) string {
 	return `{"model":"` + model + `","max_tokens":10,"messages":[` + strings.Join(msgs, ",") + `]}`
 }
 
-// postSession sends a request with the x-tollgate-session header.
-func (e *env) postSession(path, session, body string) (response, string) {
-	e.t.Helper()
-	req := e.request(e.t.Context(), path, body)
-	req.Header.Set("X-Tollgate-Session", session)
-	return e.do(req)
-}
-
 func TestRunawayStopsAgent(t *testing.T) {
 	store := limiter.NewMemory()
 	var calls atomic.Int64

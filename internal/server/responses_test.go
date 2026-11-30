@@ -207,9 +207,7 @@ func TestResponsesStreamBudgetCutoff(t *testing.T) {
 		now:    fixedNow,
 		usage:  c,
 	})
-	req := e.request(t.Context(), "/v1/responses", `{"model":"gpt-test","stream":true,"input":"Write a long text."}`)
-	req.Header.Set("X-Tollgate-Session", "s1")
-	resp, out := e.do(req)
+	resp, out := e.postSession("/v1/responses", "s1", `{"model":"gpt-test","stream":true,"input":"Write a long text."}`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, out)
 	}

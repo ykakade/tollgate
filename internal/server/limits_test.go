@@ -259,26 +259,19 @@ func TestSessionBudget(t *testing.T) {
 		now:    fixedNow,
 		store:  store,
 	})
-	send := func(session string) (response, string) {
-		req := e.request(t.Context(), "/v1/messages", anthropicBody)
-		if session != "" {
-			req.Header.Set("X-Tollgate-Session", session)
-		}
-		return e.do(req)
-	}
 	for _, s := range []string{"s1", "s1", "s2", "", ""} {
-		if resp, body := send(s); resp.StatusCode != http.StatusOK {
+		if resp, body := e.postSession("/v1/messages", s, anthropicBody); resp.StatusCode != http.StatusOK {
 			t.Fatalf("session %q: status %d, body %s", s, resp.StatusCode, body)
 		}
 	}
-	resp, body := send("s1")
+	resp, body := e.postSession("/v1/messages", "s1", anthropicBody)
 	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(body, `The session \"s1\" does not have sufficient budget for this request. The session budget of the tenant \"personal\" is 0.0003 USD, and the spend is 0.0004 USD.`) {
 		t.Errorf("third request of s1: status %d, body %s", resp.StatusCode, body)
 	}
 	if got := store.Value(budget.SessionKey("personal", "s2"), testNow); got != 200 {
 		t.Errorf("spend of s2 = %d, want 200", got)
 	}
-	resp, body = send("bad session")
+	resp, body = e.postSession("/v1/messages", "bad session", anthropicBody)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "The x-tollgate-session header is not valid.") {
 		t.Errorf("bad session: status %d, body %s", resp.StatusCode, body)
 	}
@@ -358,9 +351,7 @@ func TestUsageEvent(t *testing.T) {
 		prices: testPrices,
 		usage:  ev,
 	})
-	req := e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":10,"stream":true,"messages":[]}`)
-	req.Header.Set("X-Tollgate-Session", "task-7")
-	resp, _ := e.do(req)
+	resp, _ := e.postSession("/v1/messages", "task-7", `{"model":"claude-test","max_tokens":10,"stream":true,"messages":[]}`)
 	// No key: no tenant, so no event.
 	noKey, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, e.url+"/v1/messages", strings.NewReader(anthropicBody))
 	e.do(noKey)
@@ -540,19 +531,14 @@ func TestCacheAwareReservation(t *testing.T) {
 		now:    fixedNow,
 		store:  store,
 	})
-	send := func(session string) (response, string) {
-		req := e.request(t.Context(), "/v1/messages", body)
-		req.Header.Set("X-Tollgate-Session", session)
-		return e.do(req)
-	}
-	resp, got := send("s1")
+	resp, got := e.postSession("/v1/messages", "s1", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("first request: status %d, body %s", resp.StatusCode, got)
 	}
 	if h := resp.Header.Get("X-Tollgate-Session-Remaining-Usd"); h != config.USD(limit-est.Cost).String() {
 		t.Errorf("first request: remaining %s, want %s (the full reservation)", h, config.USD(limit-est.Cost))
 	}
-	resp, got = send("s1")
+	resp, got = e.postSession("/v1/messages", "s1", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("second request: status %d, body %s; want 200 with a cache-aware reservation", resp.StatusCode, got)
 	}
@@ -566,7 +552,7 @@ func TestCacheAwareReservation(t *testing.T) {
 		t.Errorf("sticky entry %#x has the cache ratio %d, want 990", v, limiter.CacheRatio(v))
 	}
 	// Another session starts with no ratio, and the full reservation.
-	resp, _ = send("s2")
+	resp, _ = e.postSession("/v1/messages", "s2", body)
 	if h := resp.Header.Get("X-Tollgate-Session-Remaining-Usd"); h != config.USD(limit-est.Cost).String() {
 		t.Errorf("new session: remaining %s, want %s", h, config.USD(limit-est.Cost))
 	}
@@ -597,9 +583,7 @@ func TestNoUsageUsesCacheRatio(t *testing.T) {
 		usage:  ev,
 	})
 	for range 2 {
-		req := e.request(t.Context(), "/v1/messages", body)
-		req.Header.Set("X-Tollgate-Session", "s1")
-		if resp, got := e.do(req); resp.StatusCode != http.StatusOK {
+		if resp, got := e.postSession("/v1/messages", "s1", body); resp.StatusCode != http.StatusOK {
 			t.Fatalf("status %d, body %s", resp.StatusCode, got)
 		}
 	}

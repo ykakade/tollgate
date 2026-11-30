@@ -24,9 +24,7 @@ func TestDerivedSession(t *testing.T) {
 			t.Fatalf("status %d, body %s", resp.StatusCode, b)
 		}
 	}
-	req := e.request(t.Context(), "/v1/messages", anthropicBody)
-	req.Header.Set("X-Tollgate-Session", "my-task")
-	e.do(req)
+	e.postSession("/v1/messages", "my-task", anthropicBody)
 	ev := waitEvents(t, c, 4)
 	if !strings.HasPrefix(ev[0].SessionID, "auto-") || len(ev[0].SessionID) != len("auto-")+32 || !ev[0].SessionDerived {
 		t.Errorf("first event: session %q, derived %v", ev[0].SessionID, ev[0].SessionDerived)
@@ -161,9 +159,7 @@ func TestSessionBudgetCutoff(t *testing.T) {
 		usage:  c,
 	})
 	body := `{"model":"claude-test","max_tokens":100000,"stream":true,"messages":[{"role":"user","content":"Write a long text."}]}`
-	req := e.request(t.Context(), "/v1/messages", body)
-	req.Header.Set("X-Tollgate-Session", "s1")
-	resp, out := e.do(req)
+	resp, out := e.postSession("/v1/messages", "s1", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, out)
 	}
@@ -188,9 +184,7 @@ func TestSessionBudgetCutoff(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("a request with a derived session failed: %d %s", resp.StatusCode, out[:min(len(out), 200)])
 	}
-	req = e.request(t.Context(), "/v1/messages", body)
-	req.Header.Set("X-Tollgate-Session", "s1")
-	if resp, out = e.do(req); resp.StatusCode != http.StatusPaymentRequired {
+	if resp, out = e.postSession("/v1/messages", "s1", body); resp.StatusCode != http.StatusPaymentRequired {
 		t.Errorf("the next request of the session: status %d, body %s, want 402", resp.StatusCode, out)
 	}
 }
@@ -202,9 +196,7 @@ func TestSessionWarningAndHeader(t *testing.T) {
 		now:    fixedNow,
 	})
 	send := func() response {
-		req := e.request(t.Context(), "/v1/messages", anthropicBody)
-		req.Header.Set("X-Tollgate-Session", "s1")
-		resp, _ := e.do(req)
+		resp, _ := e.postSession("/v1/messages", "s1", anthropicBody)
 		return resp
 	}
 	// Each request costs 200 micro-USD. The first leaves 500 − its

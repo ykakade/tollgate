@@ -85,17 +85,12 @@ func TestKeySessionBudget(t *testing.T) {
 		now:    fixedNow,
 		store:  store,
 	})
-	send := func(session string) (response, string) {
-		req := e.request(t.Context(), "/v1/messages", anthropicBody)
-		req.Header.Set("X-Tollgate-Session", session)
-		return e.do(req)
-	}
 	for _, s := range []string{"s1", "s1", "s2"} {
-		if resp, body := send(s); resp.StatusCode != http.StatusOK {
+		if resp, body := e.postSession("/v1/messages", s, anthropicBody); resp.StatusCode != http.StatusOK {
 			t.Fatalf("session %q: status %d, body %s", s, resp.StatusCode, body)
 		}
 	}
-	resp, body := send("s1")
+	resp, body := e.postSession("/v1/messages", "s1", anthropicBody)
 	want := `The session \"s1\" of the key \"laptop\" does not have sufficient budget for this request. The session budget of the key is 0.0003 USD, and the spend is 0.0004 USD.`
 	if resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(body, want) {
 		t.Errorf("third request of s1: status %d, body %s", resp.StatusCode, body)
@@ -127,9 +122,7 @@ func TestNoKeyBudgetKeepsTenantCounters(t *testing.T) {
 	if len(got) != 2 || got[0].Key != want[0] || got[1].Key != want[1] || used[0].KeyID != "" || used[1].KeyID != "" {
 		t.Errorf("budget counters = %+v, want %v", got, want)
 	}
-	req := e.request(t.Context(), "/v1/messages", anthropicBody)
-	req.Header.Set("X-Tollgate-Session", "s1")
-	if resp, body := e.do(req); resp.StatusCode != http.StatusOK {
+	if resp, body := e.postSession("/v1/messages", "s1", anthropicBody); resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, body)
 	}
 	if store.Value(want[0], testNow) != 200 || store.Value(want[1], testNow) != 200 || store.Value(budget.KeyMonthKey("personal", "laptop", testNow), testNow) != 0 {

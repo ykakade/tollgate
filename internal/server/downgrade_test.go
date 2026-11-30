@@ -175,9 +175,7 @@ func TestDowngradeSessionBudget(t *testing.T) {
     downgrade:
       models: {claude-test: claude-cheap}`)
 	send := func(session string) response {
-		req := e.request(t.Context(), "/v1/messages", anthropicBody)
-		req.Header.Set("X-Tollgate-Session", session)
-		resp, body := e.do(req)
+		resp, body := e.postSession("/v1/messages", session, anthropicBody)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("session %q: status %d, body %s", session, resp.StatusCode, body)
 		}

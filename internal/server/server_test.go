@@ -295,6 +295,16 @@ func (e *env) post(path, body string) (response, string) {
 	return e.do(e.request(e.t.Context(), path, body))
 }
 
+// postSession sends a request with the x-tollgate-session header if session is set.
+func (e *env) postSession(path, session, body string) (response, string) {
+	e.t.Helper()
+	req := e.request(e.t.Context(), path, body)
+	if session != "" {
+		req.Header.Set("X-Tollgate-Session", session)
+	}
+	return e.do(req)
+}
+
 // logLine waits for the access log line of the request and returns it.
 func (e *env) logLine(requestID string) map[string]any {
 	e.t.Helper()
@@ -571,34 +581,24 @@ func TestUpstreamDown(t *testing.T) {
 }
 
 func TestFirstTokenTimeoutGives502(t *testing.T) {
-	// The handler reads the body first. Without that, the server does not
-	// see that the connection closed, and the test server cannot stop.
-	e := newEnv(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		<-r.Context().Done()
-	}),
-		setup{timeouts: "{connect: 1s, first_token: 100ms, idle: 1s, total: 5s}"})
-	resp, got := e.post("/v1/messages", `{"model":"claude-test","max_tokens":5,"messages":[]}`)
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(got, "first_token timeout") {
-		t.Errorf("status %d, body %s", resp.StatusCode, got)
-	}
-}
-
-func TestFirstTokenTimeoutAfterHeadersGives502(t *testing.T) {
 	for _, tt := range []struct {
 		name, path, body, contentType string
 	}{
+		{"before headers", "/v1/messages", `{"model":"claude-test","max_tokens":5,"messages":[]}`, ""},
 		{"anthropic stream", "/v1/messages", `{"model":"claude-test","stream":true,"messages":[]}`, "text/event-stream"},
 		{"openai JSON", "/v1/chat/completions", `{"model":"gpt-test","messages":[]}`, "application/json"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Read the body so the server can see the connection close.
 				_, _ = io.Copy(io.Discard, r.Body)
-				w.Header().Set("Content-Type", tt.contentType)
-				w.Header().Set("Content-Length", "1000")
-				w.Header().Set("Content-Encoding", "identity")
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
+				if tt.contentType != "" {
+					w.Header().Set("Content-Type", tt.contentType)
+					w.Header().Set("Content-Length", "1000")
+					w.Header().Set("Content-Encoding", "identity")
+					w.WriteHeader(http.StatusOK)
+					w.(http.Flusher).Flush()
+				}
 				<-r.Context().Done()
 			}), setup{timeouts: "{connect: 1s, first_token: 100ms, idle: 1s, total: 5s}"})
 			resp, got := e.post(tt.path, tt.body)
