@@ -273,7 +273,7 @@ func (m *Mapping) UnmaskJSON(body []byte) []byte {
 // included. If f returns true, the string is replaced with the quoted
 // result. It returns body if no string changed.
 func rewriteStrings(body []byte, f func(string) (string, bool)) ([]byte, error) {
-	dec := jsontext.NewDecoder(bytes.NewReader(body))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(body))
 	var out []byte
 	pos := 0
 	for {

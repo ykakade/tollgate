@@ -168,7 +168,7 @@ func parseItem(raw []byte) (itemKind, responsesItem) {
 
 // itemHead reads only the type and role members of an item.
 func itemHead(raw []byte, it *responsesItem) bool {
-	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
 		return false
 	}

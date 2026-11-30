@@ -169,7 +169,7 @@ const (
 // isAssistant reports whether the raw message has the role "assistant". It
 // reads only the role member.
 func isAssistant(raw []byte) bool {
-	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(raw))
 	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
 		return false
 	}

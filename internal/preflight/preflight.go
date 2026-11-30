@@ -80,7 +80,7 @@ type Request struct {
 // the Err values if the body is not valid or has no model.
 func Decode(body []byte) (*Request, error) {
 	r := &Request{body: body}
-	dec := jsontext.NewDecoder(bytes.NewReader(body))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(body))
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNotJSON, err)
@@ -305,7 +305,7 @@ func (r *Request) listHash(headName string, head span, listName string, list spa
 	h.Write([]byte(headName + "\x00"))
 	h.Write(r.body[head.start:head.end])
 	h.Write([]byte("\x00" + listName + "\x00"))
-	dec := jsontext.NewDecoder(bytes.NewReader(r.body[list.start:list.end]))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(r.body[list.start:list.end]))
 	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '[' {
 		return ""
 	}
@@ -447,7 +447,7 @@ func (r *Request) includeUsageEdit() (edit, bool, error) {
 	default:
 		return edit{}, false, nil
 	}
-	dec := jsontext.NewDecoder(bytes.NewReader(v))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(v))
 	if _, err := dec.ReadToken(); err != nil {
 		return edit{}, false, fmt.Errorf("read stream_options: %w", err)
 	}
@@ -518,7 +518,7 @@ func scanImages(body []byte) (int, int64) {
 		sum += n
 		tokens += min(EstimateInputTokens(n), MaxImageTokens)
 	}
-	dec := jsontext.NewDecoder(bytes.NewReader(body))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(body))
 	var walk func() error
 	walk = func() error {
 		switch dec.PeekKind() {
