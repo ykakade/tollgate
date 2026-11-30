@@ -80,6 +80,9 @@ func TestBreakerOpensAndCloses(t *testing.T) {
 	r := newRouter(c, Settings{OnChange: func(_ Key, from, to State) {
 		changes = append(changes, from.String()+">"+to.String())
 	}})
+	if got := r.State(keyA); got != Closed {
+		t.Errorf("state of an unused target = %v, want closed", got)
+	}
 	// 3 failures in 3 attempts: fewer than min_requests, so still closed.
 	for range 3 {
 		attempt(t, r, keyA, Failure)
