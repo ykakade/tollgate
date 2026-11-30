@@ -218,8 +218,10 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 		metrics.WatchUsageDropped(cfg.Usage.Sink, queue.Dropped)
 		defer closeUsage(ctx, queue, logger)
 	}
+	var history usage.SpendHistory
 	if cfg.Usage.Sink == config.SinkJSONL {
-		if err := loadIndex(ctx, index, cfg.Usage.Path, logger); err != nil {
+		history, err = loadIndex(ctx, index, cfg.Usage.Path, cfg.Store.Kind == config.StoreMemory, logger)
+		if err != nil {
 			fmt.Fprintf(stderr, "Tollgate cannot read the usage file %s: %v\n", cfg.Usage.Path, err)
 			return exitError
 		}
@@ -235,7 +237,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 		return exitError
 	}
 	if cfg.Store.Kind == config.StoreMemory && cfg.Usage.Sink == config.SinkJSONL {
-		if err := restoreSpend(ctx, srv, cfg.Usage.Path, logger); err != nil {
+		if err := restoreSpend(ctx, srv, history.SpendAt(time.Now(), budget.SessionTTL), logger); err != nil {
 			fmt.Fprintf(stderr, "Tollgate cannot read the spend from the usage file %s: %v\n", cfg.Usage.Path, err)
 			return exitError
 		}
@@ -399,22 +401,27 @@ func (t tee) Emit(e usage.Event) bool {
 
 // loadIndex adds the events of the usage file to the index, so that the
 // admin API and the dashboard show the requests before the start.
-func loadIndex(ctx context.Context, index *usage.Index, path string, logger *slog.Logger) error {
-	events, bad, err := usage.ReadEvents(path, func(e *usage.Event) { index.Emit(*e) })
+func loadIndex(ctx context.Context, index *usage.Index, path string, collectSpend bool, logger *slog.Logger) (usage.SpendHistory, error) {
+	emit := func(e *usage.Event) { index.Emit(*e) }
+	var history usage.SpendHistory
+	var events, bad int
+	var err error
+	if collectSpend {
+		history, err = usage.ReadFile(path, emit)
+		events, bad = history.Events, history.Bad
+	} else {
+		events, bad, err = usage.ReadEvents(path, emit)
+	}
 	if err != nil {
-		return err
+		return history, err
 	}
 	logger.InfoContext(ctx, "usage index loaded from the usage file", "events", events, "bad_lines", bad, "kept", index.Len())
-	return nil
+	return history, nil
 }
 
 // restoreSpend rebuilds the month and session spend of the tenants and the
 // keys in the memory store from the usage file (ADR 0019).
-func restoreSpend(ctx context.Context, srv *server.Server, path string, logger *slog.Logger) error {
-	sp, err := usage.ReadSpend(path, time.Now(), budget.SessionTTL)
-	if err != nil {
-		return err
-	}
+func restoreSpend(ctx context.Context, srv *server.Server, sp usage.Spend, logger *slog.Logger) error {
 	if err := srv.RestoreSpend(ctx, sp); err != nil {
 		return err
 	}

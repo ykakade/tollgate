@@ -143,62 +143,118 @@ type Spend struct {
 	Bad int
 }
 
-// ReadSpend reads the usage file at path and adds the cost of each event:
-// for each tenant in the month of now (UTC), and for each session with an
-// event in the window before now. A missing file has no spend. ReadSpend
-// skips lines that are not events, for example a partial last line.
-func ReadSpend(path string, now time.Time, window time.Duration) (Spend, error) {
-	sp := Spend{Month: make(map[string]int64), KeyMonth: make(map[string]int64)}
-	f, err := os.Open(path) //nolint:gosec // The operator gives the path in the configuration.
-	if errors.Is(err, fs.ErrNotExist) {
-		return sp, nil
-	}
-	if err != nil {
-		return sp, fmt.Errorf("open usage file: %w", err)
-	}
-	defer f.Close()
-	return readSpend(f, now, window)
+// SpendHistory holds the totals needed to restore spend after startup.
+type SpendHistory struct {
+	Events, Bad int
+	months      map[usageMonth]monthSpend
+	sessions    map[sessionKey]*SessionSpend
 }
 
-func readSpend(r io.Reader, now time.Time, window time.Duration) (Spend, error) {
-	sp := Spend{Month: make(map[string]int64), KeyMonth: make(map[string]int64)}
-	type sessionKey struct{ tenant, key, session string }
-	sessions := make(map[sessionKey]*SessionSpend)
-	add := func(k sessionKey, e *Event) {
-		s := sessions[k]
-		if s == nil {
-			s = &SessionSpend{TenantID: k.tenant, KeyID: k.key, SessionID: k.session}
-			sessions[k] = s
-		}
-		s.Cost += e.CostMicroUSD
-		if e.TS.After(s.Last) {
-			s.Last = e.TS
-		}
+type usageMonth struct {
+	year  int
+	month time.Month
+}
+
+type monthSpend struct {
+	tenants map[string]int64
+	keys    map[string]int64
+}
+
+type sessionKey struct{ tenant, key, session string }
+
+// ReadFile reads the usage file once, giving each event to emit if set
+// and collecting the spend. A missing file has no events or spend.
+func ReadFile(path string, emit func(*Event)) (SpendHistory, error) {
+	h := SpendHistory{
+		months:   make(map[usageMonth]monthSpend),
+		sessions: make(map[sessionKey]*SessionSpend),
 	}
-	month := now.UTC().Format("2006-01")
-	var err error
-	sp.Events, sp.Bad, err = scan(r, func(e *Event) {
-		period := e.BudgetMonth
-		if period == "" {
-			period = e.TS.UTC().Format("2006-01")
-		}
-		if period == month {
-			sp.Month[e.TenantID] += e.CostMicroUSD
-			if e.KeyID != "" {
-				sp.KeyMonth[e.TenantID+"/"+e.KeyID] += e.CostMicroUSD
-			}
-		}
-		if e.SessionID != "" {
-			add(sessionKey{e.TenantID, "", e.SessionID}, e)
-			if e.KeyID != "" {
-				add(sessionKey{e.TenantID, e.KeyID, e.SessionID}, e)
-			}
+	events, bad, err := ReadEvents(path, func(e *Event) {
+		h.add(e)
+		if emit != nil {
+			emit(e)
 		}
 	})
-	if err != nil {
-		return sp, err
+	h.Events, h.Bad = events, bad
+	return h, err
+}
+
+func monthOf(ts time.Time) usageMonth {
+	y, m, _ := ts.UTC().Date()
+	return usageMonth{y, m}
+}
+
+// budgetMonth returns the month whose budget e counts against: the
+// admission month that the event records, or else the UTC month of TS. It
+// returns false if the recorded month is not valid, so the event counts
+// against no month.
+func budgetMonth(e *Event) (usageMonth, bool) {
+	if e.BudgetMonth == "" {
+		return monthOf(e.TS), true
 	}
-	for _, s := range sessions {
+	t, err := time.Parse("2006-01", e.BudgetMonth)
+	if err != nil {
+		return usageMonth{}, false
+	}
+	return monthOf(t), true
+}
+
+func (h *SpendHistory) add(e *Event) {
+	if m, ok := budgetMonth(e); ok {
+		totals, ok := h.months[m]
+		if !ok {
+			totals = monthSpend{tenants: make(map[string]int64), keys: make(map[string]int64)}
+			h.months[m] = totals
+		}
+		totals.tenants[e.TenantID] += e.CostMicroUSD
+		if e.KeyID != "" {
+			totals.keys[e.TenantID+"/"+e.KeyID] += e.CostMicroUSD
+		}
+	}
+	if e.SessionID != "" {
+		h.addSession(sessionKey{e.TenantID, "", e.SessionID}, e)
+		if e.KeyID != "" {
+			h.addSession(sessionKey{e.TenantID, e.KeyID, e.SessionID}, e)
+		}
+	}
+}
+
+func (h *SpendHistory) addSession(k sessionKey, e *Event) {
+	s := h.sessions[k]
+	if s == nil {
+		s = &SessionSpend{TenantID: k.tenant, KeyID: k.key, SessionID: k.session}
+		h.sessions[k] = s
+	}
+	s.Cost += e.CostMicroUSD
+	if e.TS.After(s.Last) {
+		s.Last = e.TS
+	}
+}
+
+// ReadSpend reads the spend for the UTC month of now and for sessions
+// with an event in the window before now. A missing file has no spend.
+// Lines that are not events, such as a partial last line, are skipped.
+func ReadSpend(path string, now time.Time, window time.Duration) (Spend, error) {
+	h, err := ReadFile(path, nil)
+	if err != nil {
+		return h.monthlySpend(now), err
+	}
+	return h.SpendAt(now, window), nil
+}
+
+func (h *SpendHistory) monthlySpend(now time.Time) Spend {
+	totals := h.months[monthOf(now)]
+	if totals.tenants == nil {
+		totals = monthSpend{tenants: make(map[string]int64), keys: make(map[string]int64)}
+	}
+	return Spend{Month: totals.tenants, KeyMonth: totals.keys, Events: h.Events, Bad: h.Bad}
+}
+
+// SpendAt selects the UTC month and the sessions active at now. This
+// lets startup choose the time of restoration after the file is read.
+func (h *SpendHistory) SpendAt(now time.Time, window time.Duration) Spend {
+	sp := h.monthlySpend(now)
+	for _, s := range h.sessions {
 		if now.Sub(s.Last) >= window {
 			continue
 		}
@@ -213,7 +269,7 @@ func readSpend(r io.Reader, now time.Time, window time.Duration) (Spend, error) 
 	}
 	slices.SortFunc(sp.Sessions, order)
 	slices.SortFunc(sp.KeySessions, order)
-	return sp, nil
+	return sp
 }
 
 // scan reads the events of a usage file and calls fn for each event. It

@@ -226,7 +226,7 @@ func TestReadSpendOfKeys(t *testing.T) {
 		keyed("3", "a", "ci", "s1", now.Add(-time.Minute), 3) +
 		keyed("4", "a", "laptop", "", time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), 1000) +
 		keyed("5", "b", "", "s2", now.Add(-time.Minute), 7)
-	sp, err := readSpend(strings.NewReader(in), now, 24*time.Hour)
+	sp, err := readSpendText(t, in, now, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +252,43 @@ func TestReadSpendOfKeys(t *testing.T) {
 	}
 }
 
+func readSpendText(t *testing.T, in string, now time.Time, window time.Duration) (Spend, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "usage.jsonl")
+	if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ReadSpend(path, now, window)
+}
+
+func TestReadFileReplaysEventsAndSelectsSpendAtRestoreTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.jsonl")
+	in := `{"tenant_id":"a","key_id":"k","session_id":"s","ts":"2026-10-31T23:59:00Z","cost_micro_usd":5}
+partial
+{"tenant_id":"a","key_id":"k","session_id":"s","ts":"2026-11-01T00:01:00Z","cost_micro_usd":9}
+`
+	if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	index := NewIndex(2)
+	h, err := ReadFile(path, func(e *Event) { index.Emit(*e) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := index.Events(Filter{})
+	if len(got) != 2 || got[0].CostMicroUSD != 5 || got[1].CostMicroUSD != 9 {
+		t.Fatalf("replayed events = %+v", got)
+	}
+	now := time.Date(2026, 11, 1, 0, 2, 0, 0, time.UTC)
+	sp := h.SpendAt(now, time.Hour)
+	if sp.Events != 2 || sp.Bad != 1 || sp.Month["a"] != 9 || sp.KeyMonth["a/k"] != 9 {
+		t.Errorf("restored spend = %+v", sp)
+	}
+	if len(sp.Sessions) != 1 || sp.Sessions[0].Cost != 14 || len(sp.KeySessions) != 1 || sp.KeySessions[0].Cost != 14 {
+		t.Errorf("restored sessions = %+v, key sessions = %+v", sp.Sessions, sp.KeySessions)
+	}
+}
+
 func TestReadSpendEdgeCases(t *testing.T) {
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	sp, err := ReadSpend(filepath.Join(t.TempDir(), "none.jsonl"), now, time.Hour)
@@ -260,7 +297,7 @@ func TestReadSpendEdgeCases(t *testing.T) {
 	}
 	long := strings.Repeat("x", maxLineBytes*2)
 	in := long + "\n" + `{"tenant_id":"a","ts":"2026-10-02T00:00:00Z","cost_micro_usd":5}` + "\n\n" + `{"ts":"2026-10-02T00:00:00Z"}` + "\n" + `{"tenant_id":"a","ts":"2026-10-03T00:00:00Z","cost_micro_usd":6}`
-	sp, err = readSpend(strings.NewReader(in), now, time.Hour)
+	sp, err = readSpendText(t, in, now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
