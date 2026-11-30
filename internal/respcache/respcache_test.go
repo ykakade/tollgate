@@ -33,6 +33,9 @@ func TestNewKey(t *testing.T) {
 
 func TestCache(t *testing.T) {
 	c := New(3*(itemOverhead+100), 100)
+	if got := c.MaxEntry(); got != 100 {
+		t.Fatalf("MaxEntry = %d, want 100", got)
+	}
 	key := func(i int) Key { return NewKey("t", "a", "m", nil, []byte{byte(i)}) }
 	body := []byte(strings.Repeat("x", 100))
 	for i := range 3 {
