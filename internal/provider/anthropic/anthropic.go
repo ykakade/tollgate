@@ -90,11 +90,12 @@ func (u *usage) value() provider.Usage {
 // message_start event has the input usage, and each message_delta event
 // has the cumulative output usage.
 type StreamMeter struct {
-	parser *sse.Parser
-	u      usage
-	seen   bool
-	model  string
-	err    error
+	parser      *sse.Parser
+	u           usage
+	seen        bool
+	finalOutput bool
+	model       string
+	err         error
 	// track is true if the meter counts the bytes of the output deltas,
 	// and outBytes is that count.
 	track    bool
@@ -151,6 +152,7 @@ func (m *StreamMeter) event(e sse.Event) {
 		if json.Unmarshal(e.Data, &v) == nil && v.Usage != nil {
 			m.u.merge(v.Usage)
 			m.seen = true
+			m.finalOutput = m.finalOutput || v.Usage.OutputTokens != nil
 		}
 	case "content_block_delta":
 		if !m.track {
@@ -187,6 +189,10 @@ func (m *StreamMeter) Running() (provider.Usage, bool) {
 func (m *StreamMeter) Usage() (provider.Usage, bool) {
 	return m.u.value(), m.seen
 }
+
+// HasFinalOutput reports whether a message_delta carried the output usage.
+// The output count in message_start only describes the start of the stream.
+func (m *StreamMeter) HasFinalOutput() bool { return m.finalOutput }
 
 // Model returns the model that the message_start event names, or "".
 func (m *StreamMeter) Model() string {

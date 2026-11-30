@@ -20,6 +20,7 @@ import (
 	"github.com/ykakade/tollgate/internal/preflight"
 	"github.com/ykakade/tollgate/internal/pricing"
 	"github.com/ykakade/tollgate/internal/provider"
+	"github.com/ykakade/tollgate/internal/provider/anthropic"
 	"github.com/ykakade/tollgate/internal/relay"
 	"github.com/ykakade/tollgate/internal/respcache"
 	"github.com/ykakade/tollgate/internal/router"
@@ -253,7 +254,12 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	default:
 		// An empty response can complete without calling Write.
 		dst.commit()
-		if dst.capture != nil && !dst.capture.over {
+		if m, ok := innerMeter(meter).(*anthropic.StreamMeter); ok {
+			// A clean EOF can still end a Messages stream before its final usage.
+			_, seen := m.Usage()
+			x.incomplete = seen && !m.HasFinalOutput()
+		}
+		if dst.capture != nil && !dst.capture.over && !x.incomplete {
 			s.cache.Put(*f.cacheKey, &respcache.Entry{ContentType: resp.Header.Get("Content-Type"), Body: dst.capture.buf.Bytes(), Provider: t.Provider, Model: t.Model}, s.now(), f.rt.cacheTTL)
 		}
 	}
