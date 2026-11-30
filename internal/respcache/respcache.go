@@ -45,8 +45,6 @@ type Entry struct {
 	Body        []byte
 	// Provider and Model are the target that made the response.
 	Provider, Model string
-	// CostMicroUSD is the cost of the response when the provider made it.
-	CostMicroUSD int64
 }
 
 type item struct {
