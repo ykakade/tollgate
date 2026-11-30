@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -62,29 +61,10 @@ tenants:
 		t.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "serve", "-config", path)
-	cmd.Env = append(os.Environ(), "TOLLGATE_TEST_MAIN=1", "TEST_PROVIDER_KEY=sk-test")
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	logs := &lockedLines{}
-	addr := make(chan string, 1)
-	go logs.read(stderr, addr)
-	var base string
-	select {
-	case a := <-addr:
-		base = "http://" + a
-	case <-time.After(10 * time.Second):
-		t.Fatalf("tollgate did not start. Logs:\n%s", logs)
-	}
-
+	p := startTollgate(t, path)
 	newRequest := func(stream bool) *http.Request {
 		body := fmt.Sprintf(`{"model":"claude-test","max_tokens":5,"stream":%t,"messages":[]}`, stream)
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/v1/messages", strings.NewReader(body))
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, p.base+"/v1/messages", strings.NewReader(body))
 		req.Header.Set("X-Api-Key", key)
 		return req
 	}
@@ -98,13 +78,13 @@ tenants:
 		t.Fatalf("read first event: %v", err)
 	}
 
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		readyReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/readyz", nil)
+		readyReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, p.base+"/readyz", nil)
 		r, err := client.Do(readyReq)
 		if err == nil {
 			r.Body.Close()
@@ -113,7 +93,7 @@ tenants:
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("/readyz did not fail after SIGTERM. Logs:\n%s", logs)
+			t.Fatalf("/readyz did not fail after SIGTERM. Logs:\n%s", p.logs)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -128,9 +108,9 @@ tenants:
 
 	// The admin listener stays open during the drain, and its metrics
 	// show the open stream.
-	adminAddr := logs.addr("admin port started")
+	adminAddr := p.logs.addr("admin port started")
 	if adminAddr == "" {
-		t.Fatalf("no admin port address in the logs:\n%s", logs)
+		t.Fatalf("no admin port address in the logs:\n%s", p.logs)
 	}
 	metricsReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+adminAddr+"/metrics", nil)
 	mr, err := client.Do(metricsReq)
@@ -150,18 +130,18 @@ tenants:
 	}
 
 	waitErr := make(chan error, 1)
-	go func() { waitErr <- cmd.Wait() }()
+	go func() { waitErr <- p.cmd.Wait() }()
 	select {
 	case err := <-waitErr:
 		if err != nil {
-			t.Errorf("tollgate exit: %v. Logs:\n%s", err, logs)
+			t.Errorf("tollgate exit: %v. Logs:\n%s", err, p.logs)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatalf("tollgate did not stop after the drain. Logs:\n%s", logs)
+		t.Fatalf("tollgate did not stop after the drain. Logs:\n%s", p.logs)
 	}
 	for _, want := range []string{`"msg":"stop signal received"`, `"msg":"drain started"`, `"msg":"drain done"`} {
-		if !strings.Contains(logs.String(), want) {
-			t.Errorf("logs do not contain %s:\n%s", want, logs)
+		if !strings.Contains(p.logs.String(), want) {
+			t.Errorf("logs do not contain %s:\n%s", want, p.logs)
 		}
 	}
 }
