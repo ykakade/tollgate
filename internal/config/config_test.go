@@ -203,6 +203,7 @@ func TestParseErrors(t *testing.T) {
 		{"later kind", replace(t, "kind: openai\n    base_url: https://api.openai.com", "kind: bedrock\n    base_url: https://api.openai.com"), []string{`11: The provider kind "bedrock" is not available in this version.`}},
 		{"base url with v1", replace(t, "base_url: https://api.openai.com", "base_url: https://api.openai.com/v1"), []string{"12: The base_url of the provider \"openai\" ends with /v1."}},
 		{"base url not http", replace(t, "base_url: https://api.openai.com", "base_url: ftp://x"), []string{`12: The base_url "ftp://x" is not valid.`}},
+		{"base url with user info", replace(t, "base_url: https://api.openai.com", "base_url: https://user:pass@api.openai.com"), []string{`12: The base_url of the provider "openai" has a user name, a query or a fragment.`}},
 		{"undefined provider", replace(t, "- provider: openai", "- provider: openai2"), []string{`28: The provider "openai2" is not defined.`}},
 		{"format mismatch", replace(t, "- provider: anthropic", "- provider: openai"), []string{`21: The provider "openai" uses the openai format, but the route "claude-sonnet-5-5" uses the anthropic format.`}},
 		{"same target two times", replace(t, "- provider: openai\n", "- provider: openai\n      - provider: openai\n        model: gpt-test\n"), []string{`29: The route "gpt-test" has the target openai/gpt-test two times.`}},
