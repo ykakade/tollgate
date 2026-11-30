@@ -115,6 +115,18 @@ func TestStreamMeterMalformed(t *testing.T) {
 	}
 }
 
+func TestStreamMeterValidatesJSONOnDecodeFailure(t *testing.T) {
+	m := NewStreamMeter()
+	event := "event: message_delta\ndata: "
+	if _, err := m.Write([]byte(event + `{"usage":"wrong type"}` + "\n\n")); err != nil {
+		t.Fatalf("valid event with unusable usage: %v", err)
+	}
+	_, err := m.Write([]byte(event + `{"usage":"wrong type","extra":{"x":1,"x":2}}` + "\n\n"))
+	if want := provider.ErrMalformed.Error() + `: the data of a "message_delta" event is not JSON`; !errors.Is(err, provider.ErrMalformed) || err.Error() != want {
+		t.Fatalf("invalid event error = %v, want %q", err, want)
+	}
+}
+
 func TestMeterModel(t *testing.T) {
 	m := NewStreamMeter()
 	if got := m.Model(); got != "" {

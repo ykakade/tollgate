@@ -126,10 +126,6 @@ func (m *StreamMeter) event(e sse.Event) {
 	if m.err != nil {
 		return
 	}
-	if !jsontext.Value(e.Data).IsValid() {
-		m.err = fmt.Errorf("%w: the data of a %q event is not JSON", provider.ErrMalformed, e.Name)
-		return
-	}
 	switch e.Name {
 	case "message_start":
 		var v struct {
@@ -144,19 +140,23 @@ func (m *StreamMeter) event(e sse.Event) {
 				m.u.merge(v.Message.Usage)
 				m.seen = true
 			}
+			return
 		}
 	case "message_delta":
 		var v struct {
 			Usage *usage `json:"usage"`
 		}
-		if json.Unmarshal(e.Data, &v) == nil && v.Usage != nil {
-			m.u.merge(v.Usage)
-			m.seen = true
-			m.finalOutput = m.finalOutput || v.Usage.OutputTokens != nil
+		if json.Unmarshal(e.Data, &v) == nil {
+			if v.Usage != nil {
+				m.u.merge(v.Usage)
+				m.seen = true
+				m.finalOutput = m.finalOutput || v.Usage.OutputTokens != nil
+			}
+			return
 		}
 	case "content_block_delta":
 		if !m.track {
-			return
+			break
 		}
 		var v struct {
 			Delta struct {
@@ -167,7 +167,13 @@ func (m *StreamMeter) event(e sse.Event) {
 		}
 		if json.Unmarshal(e.Data, &v) == nil {
 			m.outBytes += int64(len(v.Delta.Text) + len(v.Delta.Thinking) + len(v.Delta.PartialJSON))
+			return
 		}
+	}
+	// A successful unmarshal already validates the JSON. Check syntax
+	// for other events and distinguish invalid JSON from a shape mismatch.
+	if !jsontext.Value(e.Data).IsValid() {
+		m.err = fmt.Errorf("%w: the data of a %q event is not JSON", provider.ErrMalformed, e.Name)
 	}
 }
 
