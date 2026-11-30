@@ -163,11 +163,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}},
 		Usage: usage,
 	}
-	if err := sleep(r.Context(), s.bodyDelay(len(chunks))); err != nil {
-		s.logRequest(r, start, 0, false, err)
-		return
-	}
-	s.logRequest(r, start, http.StatusOK, false, writeBody(w, r, sc, resp))
+	s.sendBody(w, r, start, sc, len(chunks), resp)
 }
 
 // validateOpenAI returns a message for the client if req is not valid, or an

@@ -192,11 +192,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, start time.Tim
 		StopReason: &stopReason,
 		Usage:      usage,
 	}
-	if err := sleep(r.Context(), s.bodyDelay(len(chunks))); err != nil {
-		s.logRequest(r, start, 0, false, err)
-		return
-	}
-	s.logRequest(r, start, http.StatusOK, false, writeBody(w, r, sc, msg))
+	s.sendBody(w, r, start, sc, len(chunks), msg)
 }
 
 // validateAnthropic returns a message for the client if req is not valid,

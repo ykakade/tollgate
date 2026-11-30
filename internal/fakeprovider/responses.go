@@ -158,8 +158,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	if cut {
 		resp.Status = "incomplete"
 		resp.IncompleteDetails = &responsesIncomplete{Reason: "max_output_tokens"}
-		msg.Status = "incomplete"
-		resp.Output = []responsesMessage{msg}
+		resp.Output[0].Status = "incomplete"
 	}
 
 	if req.Stream {
@@ -167,11 +166,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		s.logRequest(r, start, http.StatusOK, true, err)
 		return
 	}
-	if err := sleep(r.Context(), s.bodyDelay(len(chunks))); err != nil {
-		s.logRequest(r, start, 0, false, err)
-		return
-	}
-	s.logRequest(r, start, http.StatusOK, false, writeBody(w, r, sc, resp))
+	s.sendBody(w, r, start, sc, len(chunks), resp)
 }
 
 // validateResponses returns a message for the client if req is not valid,

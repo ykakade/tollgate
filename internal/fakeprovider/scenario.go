@@ -117,6 +117,14 @@ func (s *Server) prelude(w http.ResponseWriter, r *http.Request, start time.Time
 	return body, sc, true
 }
 
+func (s *Server) sendBody(w http.ResponseWriter, r *http.Request, start time.Time, sc scenario, chunks int, v any) {
+	if err := sleep(r.Context(), s.bodyDelay(chunks)); err != nil {
+		s.logRequest(r, start, 0, false, err)
+		return
+	}
+	s.logRequest(r, start, http.StatusOK, false, writeBody(w, r, sc, v))
+}
+
 // writeBody writes a response body that is not a stream, with the
 // scenarios that change it.
 func writeBody(w http.ResponseWriter, r *http.Request, sc scenario, v any) error {
