@@ -9,7 +9,7 @@ GOVULNCHECK_VERSION ?= v1.9.0
 
 # FUZZTIME is the run time of each fuzz target in "make fuzz".
 FUZZTIME ?= 30s
-FUZZ_TARGETS := internal/sse:FuzzSSEParser internal/preflight:FuzzPreflightDecode internal/config:FuzzConfigLoad internal/redact:FuzzMask internal/runaway:FuzzScan
+FUZZ_TARGETS := internal/sse:FuzzSSEParser internal/preflight:FuzzPreflightDecode internal/config:FuzzConfigLoad internal/redact:FuzzMask internal/runaway:FuzzScan internal/config:FuzzTrailingDocument internal/preflight:FuzzImageEstimate internal/runaway:FuzzFailedExitCode
 
 # The race detector needs cgo and a C compiler. If the system has no C
 # compiler, the tests run without the race detector and make shows a warning.
@@ -127,7 +127,8 @@ web: ## Build the dashboard assets that the Go binary embeds.
 	cd web && $(NPM) ci --ignore-scripts && $(NPM) run build
 
 .PHONY: web-check
-web-check: web ## Fail if the committed dashboard assets differ from the source.
+web-check: web ## Test the dashboard and check that its committed assets match the source.
+	cd web && node --test dashboard_bugprop_test.mjs
 	git diff --exit-code -- web/dist
 	@test -z "$$(git ls-files --others --exclude-standard web/dist)" || { echo "Commit the new files in web/dist."; exit 1; }
 

@@ -132,6 +132,14 @@ jobs:
         run: make image
       - name: Check the health check of the image
         run: make image-check
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Test relative usage paths in the image
+        env:
+          TOLLGATE_TEST_IMAGE: tollgate:local
+        run: go test -p 2 -timeout 10m -count=1 -run '^TestImageRelativeUsagePath$' .
 
   snapshot:
     name: Release snapshot

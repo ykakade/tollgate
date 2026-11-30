@@ -336,7 +336,7 @@ How the project is tested:
 - **Byte-exact streams.** Golden tests compare recorded provider streams byte for byte.
 - **Real clients.** Integration tests run the official Anthropic and OpenAI Go SDKs against the gateway.
 - **Shared state.** Cluster tests run three gateway copies on one real Redis, and check the rate limit tolerance and the worst-case budget overspend.
-- **CI.** The race detector, 5 fuzz targets, golangci-lint, `govulncheck`, a link check, a check of the Docker Compose demo stack, and a build and health check of the Docker image.
+- **CI.** The race detector, 8 fuzz targets, golangci-lint, `govulncheck`, a link check, a check of the Docker Compose demo stack, and a build and health check of the Docker image.
 
 ## Documentation
 
