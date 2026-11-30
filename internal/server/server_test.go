@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/ykakade/tollgate/internal/auth"
 	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
@@ -119,6 +121,8 @@ type setup struct {
 	// key is added to the mapping of the key "laptop", for example
 	// ", budgets: [{window: month, limit_usd: 1}]".
 	key string
+	// edit, if not nil, can change the server options.
+	edit func(*Options)
 }
 
 // alertSecret is the value of the environment variable ALERT_SECRET in
@@ -204,19 +208,23 @@ tenants:
 // key that cfg accepts.
 func serve(t *testing.T, up *httptest.Server, cfg *config.Config, key string, s setup) *env {
 	t.Helper()
-	adapters, err := NewAdapters(t.Context(), cfg.Providers, AdapterOptions{})
+	adapters, err := NewAdapters(t.Context(), cfg.Providers, AdapterOptions{GoogleTokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "test-token"})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	logs := &syncBuffer{}
-	srv, err := New(Options{
+	opts := Options{
 		Config:   cfg,
 		Adapters: adapters,
 		Logger:   slog.New(slog.NewJSONHandler(logs, nil)),
 		Store:    s.store,
 		Now:      s.now,
 		Usage:    s.usage,
-	})
+	}
+	if s.edit != nil {
+		s.edit(&opts)
+	}
+	srv, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

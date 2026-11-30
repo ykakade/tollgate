@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"golang.org/x/oauth2"
 
 	"github.com/ykakade/tollgate/internal/auth"
 	"github.com/ykakade/tollgate/internal/budget"
@@ -81,23 +78,7 @@ tenants:
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapters, err := NewAdapters(t.Context(), cfg.Providers, AdapterOptions{GoogleTokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "test-token"})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	logs := &syncBuffer{}
-	opts := Options{Config: cfg, Adapters: adapters, Logger: slog.New(slog.NewJSONHandler(logs, nil)), Now: now}
-	if edit != nil {
-		edit(&opts)
-	}
-	srv, err := New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := &handlerDone{}
-	gateway := httptest.NewServer(done.wrap(srv.Handler()))
-	t.Cleanup(gateway.Close)
-	return &env{t: t, srv: srv, url: gateway.URL, key: key, logs: logs, upstream: first, done: done}, a, b
+	return serve(t, first, cfg, key, setup{now: now, edit: edit}), a, b
 }
 
 const failureBody = `{"model":"test","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`

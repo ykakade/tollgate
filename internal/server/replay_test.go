@@ -193,19 +193,8 @@ tenants:
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapters, err := NewAdapters(t.Context(), cfg.Providers, AdapterOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := &capture{}
-	srv, err := New(Options{Config: cfg, Adapters: adapters, Logger: slog.New(slog.DiscardHandler), Now: clock.now, Usage: c})
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := &handlerDone{}
-	gw := httptest.NewServer(done.wrap(srv.Handler()))
-	t.Cleanup(gw.Close)
-	e := &env{t: t, srv: srv, url: gw.URL, key: key, done: done}
+	e := serve(t, up1, cfg, key, setup{now: clock.now, usage: c, edit: func(o *Options) { o.Logger = slog.New(slog.DiscardHandler) }})
 	for i, body := range bodies {
 		turn.Store(int64(i))
 		resp, out := e.post("/v1/messages", string(body))
