@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/ykakade/tollgate/internal/budget"
 	"github.com/ykakade/tollgate/internal/config"
@@ -304,6 +305,11 @@ type modelMeter interface {
 // startAttempt starts the client span of one upstream attempt, with the
 // attributes of the OpenTelemetry GenAI conventions.
 func (s *Server) startAttempt(ctx context.Context, x *exchange, f *flow, t *target) (context.Context, trace.Span) {
+	// The no-op tracer propagates the parent span but ignores the name
+	// and options.
+	if tracer, ok := s.tracer.(noop.Tracer); ok {
+		return tracer.Start(ctx, "")
+	}
 	attrs := []attribute.KeyValue{
 		telemetry.GenAIOperationName.String(telemetry.OperationChat),
 		telemetry.GenAIProviderName.String(telemetry.ProviderName(t.kind)),
