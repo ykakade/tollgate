@@ -326,6 +326,10 @@ func TestGuardLimit(t *testing.T) {
 	if got := g.Check("k0", Finding{Position: 1}, msgs, now.Add(5*time.Minute)); got != Trip {
 		t.Errorf("Check(k0) = %d, want Trip", got)
 	}
+	g.Check("new", Finding{Position: 1}, msgs, now.Add(2*time.Hour))
+	if got := g.Len(); got != 1 {
+		t.Errorf("Len after a new refusal following expiry = %d, want 1", got)
+	}
 }
 
 func TestScanPreflightMessages(t *testing.T) {
