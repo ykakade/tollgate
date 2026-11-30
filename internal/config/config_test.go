@@ -453,23 +453,7 @@ func TestParseM2Errors(t *testing.T) {
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(limitsConfig, tt.old) {
-				t.Fatalf("limitsConfig does not contain %q", tt.old)
-			}
-			y := strings.Replace(limitsConfig, tt.old, tt.repl, 1)
-			_, err := Parse("/etc/tollgate/tollgate.yaml", []byte(y), testEnv())
-			ve, ok := errors.AsType[*ValidationError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *ValidationError", err)
-			}
-			if len(ve.Errors) != len(tt.want) {
-				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
-			}
-			for i, e := range ve.Errors {
-				if !strings.HasPrefix(e.Message, tt.want[i]) {
-					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
-				}
-			}
+			wantErrors(t, "/etc/tollgate/tollgate.yaml", limitsConfig, tt.old, tt.repl, tt.want)
 		})
 	}
 }
@@ -604,23 +588,7 @@ func TestParseReliabilityErrors(t *testing.T) {
 		}(), []string{`The route "claude-sonnet-5-5" has more than 10 targets.`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(reliabilityConfig, tt.old) {
-				t.Fatalf("reliabilityConfig does not contain %q", tt.old)
-			}
-			y := strings.Replace(reliabilityConfig, tt.old, tt.repl, 1)
-			_, err := Parse("t.yaml", []byte(y), testEnv())
-			ve, ok := errors.AsType[*ValidationError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *ValidationError", err)
-			}
-			if len(ve.Errors) != len(tt.want) {
-				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
-			}
-			for i, e := range ve.Errors {
-				if !strings.HasPrefix(e.Message, tt.want[i]) {
-					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
-				}
-			}
+			wantErrors(t, "t.yaml", reliabilityConfig, tt.old, tt.repl, tt.want)
 		})
 	}
 }
@@ -667,14 +635,7 @@ func TestParseObservabilityErrors(t *testing.T) {
 		{"otlp user", "telemetry:\n  otlp_endpoint: http://u:p@jaeger:4318\n", "The otlp_endpoint"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Parse("/etc/tollgate/tollgate.yaml", []byte("version: 1\n"+tt.yaml), testEnv())
-			ve, ok := errors.AsType[*ValidationError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *ValidationError", err)
-			}
-			if len(ve.Errors) != 1 || !strings.HasPrefix(ve.Errors[0].Message, tt.want) {
-				t.Fatalf("errors:\n%s\nwant one error with prefix %q", ve.Error(), tt.want)
-			}
+			wantErrors(t, "/etc/tollgate/tollgate.yaml", "version: 1\n", "version: 1\n", "version: 1\n"+tt.yaml, []string{tt.want})
 		})
 	}
 }
@@ -839,23 +800,7 @@ func TestParseDowngradeErrors(t *testing.T) {
 		{"other api", "claude-opus-5-5: claude-sonnet-5-5", "claude-opus-5-5: local-coder", []string{`The model "claude-opus-5-5" has an anthropic route, but its downgrade "local-coder" has no anthropic route.`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(downgradeConfig, tt.old) {
-				t.Fatalf("downgradeConfig does not contain %q", tt.old)
-			}
-			y := strings.Replace(downgradeConfig, tt.old, tt.repl, 1)
-			_, err := Parse("test.yaml", []byte(y), testEnv())
-			ve, ok := errors.AsType[*ValidationError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *ValidationError", err)
-			}
-			if len(ve.Errors) != len(tt.want) {
-				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
-			}
-			for i, e := range ve.Errors {
-				if !strings.HasPrefix(e.Message, tt.want[i]) {
-					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
-				}
-			}
+			wantErrors(t, "test.yaml", downgradeConfig, tt.old, tt.repl, tt.want)
 		})
 	}
 }
@@ -956,22 +901,7 @@ func TestParseKeyBudgetsAndAlertsErrors(t *testing.T) {
 		{"unknown field", "at_ratios: [0.8, 1.5]", "at_ratio: 0.8", []string{`The field "at_ratio" is not known.`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if !strings.Contains(alertsConfig, tt.old) {
-				t.Fatalf("alertsConfig does not contain %q", tt.old)
-			}
-			y := strings.Replace(alertsConfig, tt.old, tt.repl, 1)
-			_, err := Parse("test.yaml", []byte(y), testEnv())
-			ve, ok := errors.AsType[*ValidationError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *ValidationError", err)
-			}
-			if len(ve.Errors) != len(tt.want) {
-				t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(tt.want), ve.Error())
-			}
-			for i, e := range ve.Errors {
-				if !strings.HasPrefix(e.Message, tt.want[i]) {
-					t.Errorf("error %d = %q, want prefix %q", i, e.Message, tt.want[i])
-				}
+			for i, e := range wantErrors(t, "test.yaml", alertsConfig, tt.old, tt.repl, tt.want) {
 				if strings.Contains(e.Message, "token=abc") || strings.Contains(e.Message, "u:p@") {
 					t.Errorf("error %d shows the webhook URL: %q", i, e.Message)
 				}
@@ -989,4 +919,28 @@ func (t *Tenant) HasHardBudget() bool {
 		}
 	}
 	return false
+}
+
+// wantErrors parses base with old replaced by repl, and checks that the
+// validation errors start with the messages of want, in order. It returns
+// the errors.
+func wantErrors(t *testing.T, file, base, old, repl string, want []string) []Error {
+	t.Helper()
+	if !strings.Contains(base, old) {
+		t.Fatalf("the configuration does not contain %q", old)
+	}
+	_, err := Parse(file, []byte(strings.Replace(base, old, repl, 1)), testEnv())
+	ve, ok := errors.AsType[*ValidationError](err)
+	if !ok {
+		t.Fatalf("err = %v, want a *ValidationError", err)
+	}
+	if len(ve.Errors) != len(want) {
+		t.Fatalf("got %d errors, want %d:\n%s", len(ve.Errors), len(want), ve.Error())
+	}
+	for i, e := range ve.Errors {
+		if !strings.HasPrefix(e.Message, want[i]) {
+			t.Errorf("error %d = %q, want prefix %q", i, e.Message, want[i])
+		}
+	}
+	return ve.Errors
 }
