@@ -706,20 +706,7 @@ func TestDrain(t *testing.T) {
 	})
 	e := newEnv(t, upstream, setup{drain: "10s", timeouts: "{connect: 1s, first_token: 5s, idle: 30s, total: 60s}"})
 
-	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.url = "http://" + ln.Addr().String()
-	ctx, stop := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- e.srv.Serve(ctx, ln, nil) }()
-
-	resp, err := http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	stop, served, resp := e.serveStream(nil)
 	buf := make([]byte, len(first))
 	if _, err := io.ReadFull(resp.Body, buf); err != nil {
 		t.Fatal(err)
@@ -754,42 +741,15 @@ func TestDrain(t *testing.T) {
 	if err != nil || string(restGot) != rest {
 		t.Errorf("rest of the open stream = %q, err %v; want the stream to finish", restGot, err)
 	}
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Errorf("Serve = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after the drain")
-	}
+	waitServed(t, served, "Serve did not return after the drain")
 }
 
 func TestDrainTimeoutCancelsStreams(t *testing.T) {
 	upstreamDone := make(chan struct{})
 	e := newEnv(t, stallAfter("event: a\ndata: {}\n\n", upstreamDone), setup{drain: "200ms", timeouts: "{connect: 1s, first_token: 5s, idle: 30s, total: 60s}"})
-	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.url = "http://" + ln.Addr().String()
-	ctx, stop := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- e.srv.Serve(ctx, ln, nil) }()
-
-	resp, err := http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	stop, served, _ := e.serveStream(nil)
 	stop()
-	select {
-	case err := <-served:
-		if err != nil {
-			t.Errorf("Serve = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after the drain timeout")
-	}
+	waitServed(t, served, "Serve did not return after the drain timeout")
 	select {
 	case <-upstreamDone:
 	case <-time.After(3 * time.Second):
@@ -797,34 +757,50 @@ func TestDrainTimeoutCancelsStreams(t *testing.T) {
 	}
 }
 
-func TestDrainForce(t *testing.T) {
-	e := newEnv(t, stallAfter("event: a\ndata: {}\n\n", nil), setup{drain: "1h", timeouts: "{connect: 1s, first_token: 5s, idle: 30s, total: 60s}"})
+// serveStream starts e.srv.Serve on a new listener with force, and opens a
+// stream through it. Cancel stop to start the drain. The error of Serve
+// goes to served.
+func (e *env) serveStream(force <-chan struct{}) (stop context.CancelFunc, served chan error, resp *http.Response) {
+	t := e.t
+	t.Helper()
 	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.url = "http://" + ln.Addr().String()
 	ctx, stop := context.WithCancel(t.Context())
-	force := make(chan struct{})
-	served := make(chan error, 1)
+	served = make(chan error, 1)
 	go func() { served <- e.srv.Serve(ctx, ln, force) }()
-
-	resp, err := http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
+	resp, err = http.DefaultClient.Do(e.request(t.Context(), "/v1/messages", `{"model":"claude-test","max_tokens":5,"stream":true,"messages":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	stop()
-	waitFor(t, func() bool { return e.srv.tracker.isDraining() })
-	close(force)
+	t.Cleanup(func() { resp.Body.Close() })
+	return stop, served, resp
+}
+
+// waitServed waits until Serve returns, and fails the test with msg if it
+// does not return in 5 s.
+func waitServed(t *testing.T, served <-chan error, msg string) {
+	t.Helper()
 	select {
 	case err := <-served:
 		if err != nil {
 			t.Errorf("Serve = %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after force")
+		t.Fatal(msg)
 	}
+}
+
+func TestDrainForce(t *testing.T) {
+	e := newEnv(t, stallAfter("event: a\ndata: {}\n\n", nil), setup{drain: "1h", timeouts: "{connect: 1s, first_token: 5s, idle: 30s, total: 60s}"})
+	force := make(chan struct{})
+	stop, served, _ := e.serveStream(force)
+	stop()
+	waitFor(t, func() bool { return e.srv.tracker.isDraining() })
+	close(force)
+	waitServed(t, served, "Serve did not return after force")
 }
 
 func waitFor(t *testing.T, cond func() bool) {
