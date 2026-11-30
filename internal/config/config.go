@@ -462,17 +462,6 @@ type Budget struct {
 	Mode string `yaml:"mode"`
 }
 
-// HasHardBudget reports whether the tenant or one of its keys has a hard
-// budget.
-func (t *Tenant) HasHardBudget() bool {
-	for _, b := range t.allBudgets() {
-		if b.Mode == ModeHard {
-			return true
-		}
-	}
-	return false
-}
-
 // HasBudget reports whether the tenant or one of its keys has a budget.
 func (t *Tenant) HasBudget() bool { return len(t.allBudgets()) > 0 }
 

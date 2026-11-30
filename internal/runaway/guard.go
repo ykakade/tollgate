@@ -73,13 +73,6 @@ func (g *Guard) Check(key string, f Finding, msgs Messages, now time.Time) Outco
 	}
 }
 
-// Len returns the number of entries, expired entries included.
-func (g *Guard) Len() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.entries)
-}
-
 // put adds an entry. If the guard is full, it first removes the expired
 // entries, and then the entry that expires first.
 func (g *Guard) put(key string, e entry, now time.Time) {

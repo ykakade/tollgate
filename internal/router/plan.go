@@ -19,8 +19,8 @@ type Skip struct {
 	Reason Blocked
 }
 
-// Plan walks the ordered targets of one request. Use Router.Plan to make
-// one. A Plan is not safe for concurrent use.
+// Plan walks the ordered targets of one request. Use Router.PlanFrom to
+// make one. A Plan is not safe for concurrent use.
 type Plan struct {
 	r    *Router
 	keys []Key
@@ -36,16 +36,11 @@ type Plan struct {
 	skipped  []Skip
 }
 
-// Plan returns a plan for a request with the targets keys, in order, and
-// at most maxAttempts attempts. It counts the request for the retry
-// budget.
-func (r *Router) Plan(keys []Key, maxAttempts int) *Plan {
-	return r.PlanFrom(keys, maxAttempts, 0)
-}
-
-// PlanFrom is Plan with the target first in front of the other targets,
-// for sticky routing. The other targets keep their order. If first is not
-// a valid index, the order does not change.
+// PlanFrom returns a plan for a request with the targets keys, in order,
+// and at most maxAttempts attempts. It counts the request for the retry
+// budget. The target first goes in front of the other targets, for sticky
+// routing. The other targets keep their order. If first is not a valid
+// index, the order does not change.
 func (r *Router) PlanFrom(keys []Key, maxAttempts, first int) *Plan {
 	r.request()
 	order := make([]int, 0, len(keys))

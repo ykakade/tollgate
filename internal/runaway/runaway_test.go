@@ -429,3 +429,10 @@ func TestScanResponsesPreflight(t *testing.T) {
 		t.Errorf("ScanResponses = %+v, %v; want 6 repeats in 6 turns at %d", f, ok, len(items)-2)
 	}
 }
+
+// Len returns the number of entries, expired entries included.
+func (g *Guard) Len() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.entries)
+}

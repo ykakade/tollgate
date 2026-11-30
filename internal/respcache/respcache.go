@@ -120,11 +120,3 @@ func (c *Cache) remove(el *list.Element) {
 	delete(c.items, it.key)
 	c.size -= it.size
 }
-
-// Stats returns the number of responses and their size in bytes, with the
-// overhead of each item.
-func (c *Cache) Stats() (entries int, bytes int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.items), c.size
-}

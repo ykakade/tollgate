@@ -170,3 +170,10 @@ func TestPlanFrom(t *testing.T) {
 		t.Errorf("tried %v, skipped %+v, want [0] and a skip of 2", got, p.Skipped())
 	}
 }
+
+// Plan returns a plan for a request with the targets keys, in order, and
+// at most maxAttempts attempts. It counts the request for the retry
+// budget.
+func (r *Router) Plan(keys []Key, maxAttempts int) *Plan {
+	return r.PlanFrom(keys, maxAttempts, 0)
+}

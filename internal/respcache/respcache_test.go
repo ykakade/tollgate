@@ -65,3 +65,11 @@ func TestCache(t *testing.T) {
 		t.Error("the cache kept an entry larger than the entry limit")
 	}
 }
+
+// Stats returns the number of responses and their size in bytes, with the
+// overhead of each item.
+func (c *Cache) Stats() (entries int, bytes int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.items), c.size
+}
