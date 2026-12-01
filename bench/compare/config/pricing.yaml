@@ -1,0 +1,17 @@
+# The price table of the proxy benchmark. The prices are the same for both
+# models, so that the budget code does the same work for both APIs.
+- provider: anthropic
+  model: claude-sonnet-5-5
+  effective_from: 2026-10-24
+  micro_usd_per_mtok:
+    input: 2000000
+    output: 10000000
+    cache_read: 100000
+    cache_write: 2500000
+
+- provider: openai
+  model: gpt-bench
+  effective_from: 2026-10-24
+  micro_usd_per_mtok:
+    input: 2000000
+    output: 10000000

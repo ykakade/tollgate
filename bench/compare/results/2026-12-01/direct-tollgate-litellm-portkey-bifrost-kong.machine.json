@@ -1,0 +1,12 @@
+{
+  "commit": "cf19ca479947fc164c5c0aa268a9b349ad8f024c",
+  "go": "go version go1.27.3 linux/amd64",
+  "kernel": "6.12.107+deb13-amd64",
+  "cpu": "12th Gen Intel(R) Core(TM) i7-12700",
+  "proxy_cpus": "0,2,4,6",
+  "mock_cpus": "8-13",
+  "load_cpus": "14-19",
+  "warmup_seconds": 10,
+  "measured_seconds": 30,
+  "repeats": 5
+}
