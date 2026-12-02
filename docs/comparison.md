@@ -44,23 +44,23 @@ All the numbers below come from the benchmarks of this repository, on the same m
 1. The [gateway overhead benchmark](benchmark.md) of 2026-11-29: a mix of streamed and not streamed Anthropic requests, half with a 100 KiB prompt, against a fake provider that sends the first token after 300 ms. The raw results are in [`testdata/bench`](../testdata/bench).
 2. The [proxy benchmark](../BENCHMARKS.md) of 2026-11-28, with Tollgate at commit `c367f67` and LiteLLM 1.109.1: small requests against a fake provider with no delay. That run is before runaway agent detection.
 3. The [gateway comparison](#openai-chat-completions-with-a-local-upstream) of 2026-12-01, with Tollgate at commit `cf19ca4`. Each value is the median of five paired repeats. The section below gives all the prompt sizes and concurrency levels.
-4. A negative value means that the gateway path was faster than the direct path. This difference is in the noise. Refer to note [a] below.
+4. A negative value means that the gateway path was faster than the direct path. This value is noise. Refer to note [a] below.
 
 The Bifrost documentation publishes its own numbers: 59 µs of added latency on an AWS t3.medium and 11 µs on a t3.xlarge, at 5,000 requests each second, on its own setup [B10]. That number is not measured with this harness.
 
 ### OpenAI chat completions with a local upstream
 
-This benchmark sends the same OpenAI chat completions request to each gateway and to the mock upstream directly. The mock is the Tollgate fake provider (`cmd/fakeprovider`). It sends a fixed completion that is not streamed, with no delay. Each gateway is a plain pass-through to the mock, with logs, caches, databases and telemetry off where the gateway lets us turn them off. The harness is in [`bench/compare`](../bench/compare).
+This benchmark sends the same OpenAI chat completions request to each gateway and to the mock upstream directly. The mock is the Tollgate fake provider (`cmd/fakeprovider`). It sends a fixed completion that is not streamed, with no delay. Each gateway is a plain pass-through to the mock, with logs, caches, databases and telemetry off where the gateway has a setting for them. The harness is in [`bench/compare`](../bench/compare).
 
 **Method**
 
-- Before the timed windows, the runner sent one request through each gateway. It checked that the completion was correct and that the mock received exactly one request.
+- Before the timed trials, the runner sent one request through each gateway. It checked that the completion was correct and that the mock received exactly one request.
 - Prompts of 1 KiB and 100 KiB. 1, 8 and 64 requests in flight, on keep-alive HTTP/1.1 connections. The client reads each full response.
-- Each window has 10 seconds of warmup and 30 seconds of measurement. There are five repeats. In each repeat, the gateway order moves by one place.
-- A direct window comes before and after each gateway window (direct, gateway 1, direct, gateway 2, …, direct). The baseline of a gateway is the mean of its two adjacent direct windows.
+- Each trial has `10 s` of warmup and `30 s` of measurement. There are five repeats. In each repeat, the gateway order moves by one place.
+- The runner puts a direct trial before and after each gateway trial (direct, gateway 1, direct, gateway 2, …, direct). The baseline of a gateway is the mean of its two adjacent direct trials.
 - The change and the added latencies are differences inside each repeat. The table shows the median of the five differences. Thus a value in the table is not always the difference of the two median columns.
 - An added percentile is the gateway percentile minus the direct percentile. It is not a percentile of the added time. Thus an added p99 can be smaller than an added p50 when the direct path has a long tail.
-- 330 windows, 351,810,932 requests, 0 errors.
+- 330 trials, 351,810,932 requests, 0 errors.
 
 **Machine**
 
@@ -109,11 +109,11 @@ This benchmark sends the same OpenAI chat completions request to each gateway an
 
 **Notes**
 
-- **[a]** Kong at 1 KiB and 1 in flight has an added p50 of −0.002 ms. This is the measured value. The five repeats go from −0.003 to +0.027 ms, so the difference is in the noise. The added mean is +0.025 ms, and the added p95 is +0.143 ms. At 1 in flight, the direct p50 is about 0.16 ms. At 8 in flight, it is 0.048 ms. Thus most of the direct latency at 1 in flight is the time to wake idle CPUs, not work. The CPUs have the C6, C8 and C10 idle states. An extra hop can keep a CPU awake and decrease the wake time of the next hop. This can cancel the small cost of the Kong hop at the median. We did not measure this effect directly. An earlier partial run, which we did not keep, also showed a small negative added p50 for Tollgate at 1 in flight. In this run, the added p50 of Tollgate is +0.195 ms.
-- **Direct ceiling.** At 1 KiB with 8 and 64 in flight, the direct path gets 132,000 to 186,000 req/s. There, the mock and the load generator set the limit, not a gateway. The load generator used up to 4.5 of its 6 CPUs. Thus the change in throughput in these rows compares the gateway with the limit of the mock and the load generator. All the gateways stayed far below that limit. In the gateway windows, the load generator used at most 2.4 CPUs, so it did not limit the gateways.
+- **[a]** Kong at 1 KiB and 1 in flight has an added p50 of −0.002 ms. This is the measured value. The five repeats go from −0.003 to +0.027 ms. This value is noise. The added mean is +0.025 ms, and the added p95 is +0.143 ms. At 1 in flight, the direct p50 is about 0.16 ms. At 8 in flight, it is 0.048 ms. Thus most of the direct latency at 1 in flight is the time to wake idle CPUs, not work. The CPUs have the C6, C8 and C10 idle states. An extra hop can keep a CPU awake and decrease the wake time of the next hop. This can cancel the small cost of the Kong hop at the median. We did not measure this effect directly. An earlier partial run, which we did not keep, also showed a small negative added p50 for Tollgate at 1 in flight. In this run, the added p50 of Tollgate is +0.195 ms.
+- **Direct ceiling.** At 1 KiB with 8 and 64 in flight, the direct path gets 132,000 to 186,000 req/s. There, the mock and the load generator set the limit, not a gateway. The load generator used up to 4.5 of its 6 CPUs. Thus the change in throughput in these rows compares the gateway with the limit of the mock and the load generator. All the gateways stayed far below that limit. In the gateway trials, the load generator used at most 2.4 CPUs, so it did not limit the gateways.
 - **Kong with 100 KiB prompts.** Many requests through Kong take 40 to 50 ms. At 1 in flight, the p50 is 1.3 to 1.8 ms and the p95 is 44 to 45 ms. At 64 in flight, the p50 is about 43 ms. A delay of 40 ms is typical of a TCP delayed acknowledgment. We did not find the cause and we did not tune Kong for it. The values are as measured.
 - **LiteLLM** used 4 workers, one for each gateway CPU. With fewer workers, its throughput is lower.
-- **Portkey.** The open-source Node.js server has built-in live-log middleware. This middleware reads and processes each `/v1/` response for the log console, also when no console is connected. We found no setting that turns it off. Thus the Portkey numbers include this work.
+- **Portkey.** The open-source Node.js server has built-in live-log middleware. This middleware reads and processes each `/v1/` response for the log console, also when the console has no connection. We found no setting that disables it. Thus the Portkey numbers include this work.
 - **Not measured here:** streamed responses, the Anthropic Messages API, CPU and memory use of each gateway, and the hosted options (Portkey Cloud, Konnect). The enterprise features of each gateway were off or not installed.
 
 **Versions and configuration**
@@ -130,13 +130,35 @@ Docker 26.1.5 ran the two containers.
 
 **Reproduce**
 
-Install the gateways at the versions above. LiteLLM goes in a virtual environment at `~/src/tmp/tollgate-competitor-bench/litellm`, and Portkey goes in `~/src/tmp/tollgate-competitor-bench/portkey`. Pull the two images. Then, from the root of the repository, run:
+Goal: run the full matrix again and get new result files.
 
-```sh
-bench/compare/run.sh direct tollgate litellm portkey bifrost kong
-```
+Prerequisites:
 
-The script builds Tollgate, the mock and the load generator, and then runs the full matrix. A full run takes about 3 hours and 40 minutes. The results go to `bench/compare/results/<date>/`. The [raw results](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.jsonl) have one JSON line for each window. The [summary](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.summary.json) gives the median, minimum and maximum of each paired value. The [machine file](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.machine.json) gives the commit and the CPU pinning.
+- A Linux machine with at least 20 hardware threads. The runner pins processes to CPUs 0 to 19.
+- Go, Python 3, Docker and the `taskset` command.
+- The LiteLLM proxy 1.111.1 in a virtual environment at `~/src/tmp/tollgate-competitor-bench/litellm`.
+- The Portkey gateway 1.15.2, installed with npm in `~/src/tmp/tollgate-competitor-bench/portkey`.
+- The two Docker images at the versions above.
+- Free loopback ports `18080`, `18081`, `18082`, `18090`, `8080` and `8787`.
+
+Procedure:
+
+1. Stop other heavy work on the machine.
+2. In the root of the repository, run this command:
+
+   ```sh
+   bench/compare/run.sh direct tollgate litellm portkey bifrost kong
+   ```
+
+3. Wait until the command stops. A full run takes about `3.7 h`.
+
+Result: the script builds Tollgate, the mock and the load generator, and then runs the full matrix. It writes the results to `bench/compare/results/<date>/`. The [raw results](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.jsonl) have one JSON line for each trial. The [summary](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.summary.json) gives the median, minimum and maximum of each paired value. The [machine file](../bench/compare/results/2026-12-01/direct-tollgate-litellm-portkey-bifrost-kong.machine.json) gives the commit and the CPU pinning.
+
+If the run fails:
+
+- If the runner reports that a loopback port is in use, stop the process on that port. Then run the command again.
+- If a gateway does not return the expected completion, or does not send exactly one request to the mock, examine the configuration of that gateway in `bench/compare/config`. Then run the command again.
+- If the run stops before the end, stop the `tollgate-compare-*` containers with `docker stop`. An incomplete run has no `.summary.json` file. Delete its `.jsonl` and `.machine.json` files. Then run the command again.
 
 The archived comparison records [how to configure the other gateways](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/docs/comparison.md#measure-the-other-gateways).
 
