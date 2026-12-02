@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
+- The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
+
 ### Removed
 
 - The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
