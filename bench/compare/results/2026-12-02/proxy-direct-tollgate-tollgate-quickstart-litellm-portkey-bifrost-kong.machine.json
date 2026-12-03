@@ -1,0 +1,14 @@
+{
+  "suite": "proxy",
+  "commit": "cdb09909fdc585ff1f680157c0e65726779a482e",
+  "go": "go version go1.27.3 linux/amd64",
+  "kernel": "6.12.107+deb13-amd64",
+  "cpu": "12th Gen Intel(R) Core(TM) i7-12700",
+  "proxy_cpus": "0,2,4,6",
+  "mock_cpus": "8-13",
+  "load_cpus": "14-19",
+  "mock_flags": [],
+  "warmup_seconds": 3,
+  "measured_seconds": 15,
+  "repeats": 3
+}
