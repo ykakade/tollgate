@@ -62,11 +62,16 @@ The other gateways do more: many more providers, hosted plans, and more enterpri
 | PII redaction | Built in | Presidio service | Enterprise | Enterprise | Enterprise |
 | Dashboard, Prometheus, OpenTelemetry | All three | All three | Console only | All three | Konnect, OTel |
 | License | Apache-2.0 | MIT and enterprise | MIT | Apache-2.0 and enterprise | Apache-2.0 and enterprise |
-| **Added TTFT, p50 / p99** | **+0.5–0.7 ms / up to +3.3 ms** | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
-| **CPU and memory at 1,000 req/s** | **1.3 cores, 166 MiB** | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
-| **Added latency p50, no-delay upstream** | **0.18 ms** | **5.83 ms** | Not measured yet | Not measured yet | Not measured yet |
+| **Added TTFT, p50 / p99** [1] | **+0.5–0.7 ms / up to +3.3 ms** | **+14–91 ms / up to +152 ms** [2] | Not measurable [3] | **+0.8–2.0 ms / up to +8.0 ms** | **+0.5–1.6 ms / up to +7.2 ms** |
+| **CPU and memory at 1,000 req/s** [1] | **1.3 cores, 166 MiB** | Did not sustain 1,000 req/s: **289 req/s, 71% late, 3.8 cores, 3,250 MiB** [2] | Not measurable [3] | **1.6 cores, 1,109 MiB** | **0.9 cores, 1,538 MiB** |
+| **Added latency p50, no-delay upstream** [1] | **0.18 ms** | **7.20 ms** [2] | **0.27 ms** [3] | **0.66 ms** | **−0.004 ms** [4] |
 
 The speed rows come from the [gateway overhead benchmark](docs/benchmark.md) and the [proxy benchmark](BENCHMARKS.md), on one machine over loopback, with a fake provider. The TTFT rows use a fake provider that sends the first token after 300 ms. The reports link to the archived benchmark harness. Each response also has an `x-tollgate-overhead-ms` header, so you can measure the overhead on your own traffic.
+
+1. The Tollgate values come from the archived benchmarks of 2026-11-28 and 2026-11-29. The values of the other gateways come from the [Anthropic gateway comparison](docs/comparison.md#anthropic-api-with-the-archived-method) of 2026-12-02, with the same methods, on the same machine: an Intel Core i7-12700 with 32 GB of memory and Debian 13. Tollgate was at commit `cdb0990`. Each value is the median of three paired repeats. The comparison page also gives the Tollgate values of the same run.
+2. LiteLLM ran with 4 workers. At 1,000 req/s, 71% of the scheduled requests did not start on time, so the TTFT range does not include that scenario.
+3. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so the TTFT and CPU rows are not measurable. Its latency value includes its built-in live-log middleware.
+4. A negative value means that the gateway path was faster than the direct path. This value is noise. The added mean is +0.020 ms.
 
 ## Quick start
 
