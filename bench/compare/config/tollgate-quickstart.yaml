@@ -1,0 +1,54 @@
+# The Tollgate configuration of the archived benchmarks, with the controls
+# of the Claude Code quick start. The runner uses it for the
+# tollgate-quickstart target. Do not use it in production: the key is public.
+#
+# The configuration has the same controls as the Claude Code quick start:
+# one key, a hard month budget and a hard session budget, and a usage
+# event in a JSONL file for each request. The limits are high, so that no
+# request gets status 402.
+version: 1
+
+server:
+  listen: "127.0.0.1:18083"
+  admin_listen: "127.0.0.1:19093"
+
+usage:
+  sink: jsonl
+  path: ./usage.jsonl
+
+pricing:
+  file: ./pricing.yaml
+
+reservation:
+  output_tokens: 256
+
+providers:
+  mock-anthropic:
+    kind: anthropic
+    base_url: http://127.0.0.1:18090
+  mock-openai:
+    kind: openai
+    base_url: http://127.0.0.1:18090
+
+routes:
+  - model: claude-sonnet-5-5
+    api: anthropic
+    targets:
+      - provider: mock-anthropic
+  - model: gpt-bench
+    api: openai
+    targets:
+      - provider: mock-openai
+
+tenants:
+  - id: bench
+    keys:
+      # The key is tg_JBAzFoB29ggAwxCDEP0DXi7QnuACrtfJS7lIarAm7Rt.
+      - id: bench
+        hash: sha256:4b94be3bf0ecca7a4eb17efb5789f1b411b620919442747d100d3fdf8e694d65
+    models: [claude-sonnet-5-5, gpt-bench]
+    budgets:
+      - window: month
+        limit_usd: 1000000
+      - window: session
+        limit_usd: 1000000

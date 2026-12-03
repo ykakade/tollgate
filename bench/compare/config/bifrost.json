@@ -25,6 +25,22 @@
         "base_url": "http://127.0.0.1:18090",
         "max_retries": 0
       }
+    },
+    "anthropic": {
+      "keys": [
+        {
+          "name": "mock",
+          "value": "mock",
+          "models": [
+            "claude-sonnet-5-5"
+          ],
+          "weight": 1
+        }
+      ],
+      "network_config": {
+        "base_url": "http://127.0.0.1:18090",
+        "max_retries": 0
+      }
     }
   },
   "plugins": [

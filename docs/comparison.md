@@ -32,10 +32,10 @@ All the numbers below come from the benchmarks of this repository, on the same m
 
 | | Tollgate | LiteLLM proxy | Portkey gateway | Bifrost | Kong AI Gateway |
 | --- | --- | --- | --- | --- | --- |
-| Added TTFT, p50 [1] | +0.52 to +0.74 ms | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
-| Added TTFT, p99 [1] | +1.19 to +3.31 ms | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
-| CPU and peak memory at 1,000 requests each second [1] | 1.27 cores, 166 MiB | Not measured yet | Not measured yet | Not measured yet | Not measured yet |
-| Added latency p50, upstream with no delay [2] | 0.18 ms | 5.83 ms (1 worker) | Not measured yet | Not measured yet | Not measured yet |
+| Added TTFT, p50 [1] | +0.52 to +0.74 ms | +13.95 to +91.04 ms [5] [6] | Not measurable [7] | +0.84 to +1.98 ms [5] | +0.53 to +1.61 ms [5] |
+| Added TTFT, p99 [1] | +1.19 to +3.31 ms | +36.21 to +152.41 ms [5] [6] | Not measurable [7] | +1.72 to +7.96 ms [5] | +1.71 to +7.24 ms [5] |
+| CPU and peak memory at 1,000 requests each second [1] | 1.27 cores, 166 MiB | Did not sustain 1,000 requests each second: 289 req/s, 71% late, 3.76 cores, 3,250 MiB [5] [6] | Not measurable [7] | 1.63 cores, 1,109 MiB [5] | 0.91 cores, 1,538 MiB [5] |
+| Added latency p50, upstream with no delay [2] | 0.18 ms | 7.20 ms (4 workers) [5] | 0.27 ms [5] [7] | 0.66 ms [5] | −0.004 ms [5] [8] |
 | Throughput on 4 cores, upstream with no delay [2] | 53,674 req/s | 593 req/s (4 workers) | Not measured yet | Not measured yet | Not measured yet |
 | Added latency p50, OpenAI, 1 KiB prompt, 1 in flight [3] | +0.195 ms | +6.361 ms (4 workers) | +0.268 ms | +0.609 ms | −0.002 ms [4] |
 | Added latency p50, OpenAI, 100 KiB prompt, 1 in flight [3] | +1.567 ms | +6.603 ms (4 workers) | +0.615 ms | +0.926 ms | +0.837 ms |
@@ -45,6 +45,10 @@ All the numbers below come from the benchmarks of this repository, on the same m
 2. The [proxy benchmark](../BENCHMARKS.md) of 2026-11-28, with Tollgate at commit `c367f67` and LiteLLM 1.109.1: small requests against a fake provider with no delay. That run is before runaway agent detection.
 3. The [gateway comparison](#openai-chat-completions-with-a-local-upstream) of 2026-12-01, with Tollgate at commit `cf19ca4`. Each value is the median of five paired repeats. The section below gives all the prompt sizes and concurrency levels.
 4. A negative value means that the gateway path was faster than the direct path. This value is noise. Refer to note [a] below.
+5. The [Anthropic gateway comparison](#anthropic-api-with-the-archived-method) of 2026-12-02, with Tollgate at commit `cdb0990`, on the same machine. It uses the method of note 1 for the TTFT rows and the CPU row, and the method of note 2 for the added latency row. Each value is the median of three paired repeats. The Tollgate column keeps the published values. In the same run, Tollgate added +0.52 to +0.84 ms to the TTFT p50, +0.69 to +1.51 ms to the TTFT p99, and 0.19 ms to the latency p50, with 1.06 cores and 169 MiB at 1,000 requests each second. With the quick-start configuration of notes 1 and 2, the values were +0.43 to +0.69 ms, +0.97 to +1.81 ms, 0.22 ms, and 1.04 cores and 180 MiB.
+6. LiteLLM ran with 4 workers. At 1,000 requests each second, it completed 289 req/s, and 71% of the scheduled requests did not start on time. Its latency and TTFT in that scenario are not valid, so the TTFT ranges use the other three scenarios. Its memory is the RSS of 6 processes. The PSS was 3,019 MiB.
+7. Portkey 1.15.2 returns HTTP 500 for each streamed Anthropic Messages request, with `TypeError: immutable` in its log. Thus the TTFT and CPU rows, which use streamed requests, are not measurable. The latency row uses requests that are not streamed. The Portkey value includes the work of its built-in live-log middleware. We found no setting that disables it.
+8. The three repeats go from −0.005 to −0.003 ms. This value is noise. The added mean is +0.020 ms, and the added p95 is +0.20 ms. Refer to note [a] below.
 
 The Bifrost documentation publishes its own numbers: 59 µs of added latency on an AWS t3.medium and 11 µs on a t3.xlarge, at 5,000 requests each second, on its own setup [B10]. That number is not measured with this harness.
 
@@ -159,6 +163,75 @@ If the run fails:
 - If the runner reports that a loopback port is in use, stop the process on that port. Then run the command again.
 - If a gateway does not return the expected completion, or does not send exactly one request to the mock, examine the configuration of that gateway in `bench/compare/config`. Then run the command again.
 - If the run stops before the end, stop the `tollgate-compare-*` containers with `docker stop`. An incomplete run has no `.summary.json` file. Delete its `.jsonl` and `.machine.json` files. Then run the command again.
+
+### Anthropic API with the archived method
+
+This benchmark repeats the methods of the [gateway overhead benchmark](benchmark.md) and the [proxy benchmark](../BENCHMARKS.md) for the other gateways. It uses the harness in [`bench/compare`](../bench/compare), the same machine and CPU pinning as the OpenAI benchmark above, and the gateway configurations in [`bench/compare/config`](../bench/compare/config).
+
+**Method**
+
+- Before the timed trials, the runner sent Anthropic Messages requests through each gateway, streamed and not streamed. It checked each reply, and it checked that the mock received exactly one request for each request.
+- The `overhead` suite sends the archived mix: 40% streamed small, 40% streamed with a 100 KiB system prompt, 10% small, and 10% with a 100 KiB system prompt. The mock sends the first token after `300 ms`, and then one token each `20 ms`. The scenarios are `mix-c16` and `mix-c128` (16 and 128 requests in flight), and `mix-r200` and `mix-r1000` (200 and 1,000 requests each second on a fixed schedule, with at most 1,024 in flight).
+- The `proxy` suite sends the archived `anthropic-c1` scenario: requests of 145 bytes that are not streamed, with 1 in flight, to a mock with no delay.
+- Each trial has `3 s` of warmup. The `overhead` suite measures for `20 s`, and the `proxy` suite measures for `15 s`. There are three repeats, and the gateway order moves by one place in each repeat. The runner puts a direct trial before and after each gateway trial.
+- The CPU time and the peak RSS come from the process tree of each gateway, from `/proc`. For Bifrost and Kong, the tree starts at the main process of the container. The container cgroup gave the same CPU time, within 0.01 cores.
+- In the fixed-rate scenarios, the load generator counts a late start when 1,024 requests are already in flight. A late start is an error.
+- The `overhead` suite had 132 trials and the `proxy` suite had 39 trials. The only errors were the late starts of LiteLLM at 1,000 requests each second.
+- The `tollgate-quickstart` target is Tollgate with the configuration of the archived benchmarks: a key, a month budget and a session budget, a usage event in a JSONL file for each request, and runaway agent detection on. The `tollgate` target is Tollgate with the configuration of the OpenAI benchmark above.
+
+**Results of the `overhead` suite**
+
+Each value is the median of three repeats.
+
+| Scenario | Gateway | Gateway req/s | Direct req/s | Late starts | Added p50 ms | Added p99 ms | Added TTFT p50 ms | Added TTFT p99 ms | CPU cores | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mix-c16` | Tollgate | 38.4 | 38.4 | 0% | +0.67 | +1.31 | +0.84 | +1.51 | 0.07 | 66 |
+| `mix-c16` | Tollgate, quick-start configuration | 38.4 | 38.4 | 0% | +0.42 | +1.30 | +0.69 | +1.50 | 0.07 | 85 |
+| `mix-c16` | LiteLLM proxy | 37.2 | 38.4 | 0% | +18.64 | +31.47 | +17.93 | +36.21 | 0.69 | 3,123 |
+| `mix-c16` | Bifrost | 38.4 | 38.4 | 0% | +1.47 | +4.01 | +1.97 | +3.80 | 0.14 | 555 |
+| `mix-c16` | Kong AI Gateway | 38.4 | 38.4 | 0% | +1.65 | +6.11 | +1.61 | +7.24 | 0.12 | 1,464 |
+| `mix-c128` | Tollgate | 307.2 | 307.9 | 0% | +0.39 | +0.98 | +0.59 | +1.17 | 0.35 | 93 |
+| `mix-c128` | Tollgate, quick-start configuration | 307.2 | 307.6 | 0% | +0.51 | +2.19 | +0.63 | +1.80 | 0.36 | 103 |
+| `mix-c128` | LiteLLM proxy | 266.8 | 307.9 | 0% | +64.78 | +130.69 | +91.04 | +152.41 | 3.60 | 3,113 |
+| `mix-c128` | Bifrost | 307.2 | 308.4 | 0% | +1.28 | +8.42 | +1.58 | +7.96 | 0.64 | 567 |
+| `mix-c128` | Kong AI Gateway | 307.2 | 308.8 | 0% | +0.85 | +5.10 | +1.08 | +5.84 | 0.41 | 1,518 |
+| `mix-r200` | Tollgate | 200.0 | 200.0 | 0% | +0.41 | +1.00 | +0.54 | +0.96 | 0.25 | 86 |
+| `mix-r200` | Tollgate, quick-start configuration | 200.0 | 200.0 | 0% | +0.56 | +1.03 | +0.61 | +1.04 | 0.27 | 91 |
+| `mix-r200` | LiteLLM proxy | 200.0 | 200.0 | 0% | +10.77 | +32.68 | +13.95 | +43.51 | 2.56 | 3,101 |
+| `mix-r200` | Bifrost | 200.0 | 200.0 | 0% | +1.42 | +2.55 | +1.91 | +3.23 | 0.68 | 456 |
+| `mix-r200` | Kong AI Gateway | 200.0 | 200.0 | 0% | +1.12 | +2.77 | +1.33 | +3.03 | 0.42 | 1,520 |
+| `mix-r1000` | Tollgate | 1,000.0 | 1,000.0 | 0% | +0.72 | +0.99 | +0.52 | +0.69 | 1.06 | 169 |
+| `mix-r1000` | Tollgate, quick-start configuration | 1,000.0 | 1,000.0 | 0% | +0.68 | +1.07 | +0.43 | +0.97 | 1.04 | 180 |
+| `mix-r1000` | LiteLLM proxy | 288.6 | 1,000.0 | 71% | Not valid [c] | Not valid [c] | Not valid [c] | Not valid [c] | 3.76 | 3,250 |
+| `mix-r1000` | Bifrost | 1,000.0 | 1,000.0 | 0% | +0.92 | +1.28 | +0.84 | +1.72 | 1.63 | 1,109 |
+| `mix-r1000` | Kong AI Gateway | 1,000.0 | 1,000.0 | 0% | +0.88 | +1.61 | +0.53 | +1.71 | 0.91 | 1,538 |
+
+**Results of the `proxy` suite**
+
+| Gateway | Gateway req/s | Direct req/s | Added mean ms | Added p50 ms | Added p99 ms | CPU cores | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tollgate | 2,931 | 6,378 | +0.186 | +0.190 | +0.295 | 0.94 | 107 |
+| Tollgate, quick-start configuration | 2,735 | 6,369 | +0.209 | +0.216 | +0.332 | 1.11 | 111 |
+| LiteLLM proxy | 131 | 6,385 | +7.475 | +7.199 | +9.072 | 0.97 | 2,208 |
+| Portkey gateway | 2,273 | 6,453 | +0.288 | +0.273 | +0.377 | 0.91 | 308 |
+| Bifrost | 1,261 | 6,435 | +0.637 | +0.656 | +0.932 | 0.97 | 326 |
+| Kong AI Gateway | 5,732 | 6,440 | +0.020 | −0.004 [d] | +0.224 | 0.69 | 1,135 |
+
+**Notes**
+
+- **[c]** LiteLLM did not sustain 1,000 requests each second. With requests of about `400 ms`, the scenario needs about 400 requests in flight. LiteLLM used 3.76 of its 4 cores at 289 req/s, so the queue grew to 1,024 requests. Then 71% of the scheduled requests did not start on time. The latency of the requests that started includes the wait in the queue, so those values are not valid.
+- **[d]** The three repeats of Kong go from −0.005 to −0.003 ms. This value is noise. Refer to note [a] of the OpenAI benchmark above.
+- **Portkey.** Portkey 1.15.2 is only in the `proxy` suite. It returns HTTP 500 for streamed Anthropic Messages requests, so the `overhead` suite cannot measure it.
+- **Memory.** The memory is the RSS of all processes of a gateway. For LiteLLM with 4 workers, the RSS counts shared pages one time for each process. The load generator cannot read the PSS of processes in a container, so this section gives the RSS for all gateways.
+
+To run the two suites again, follow the procedure of the OpenAI benchmark above, with these two commands in place of the command in step 2:
+
+```sh
+bench/compare/run.sh --suite overhead direct tollgate tollgate-quickstart litellm bifrost kong
+bench/compare/run.sh --suite proxy direct tollgate tollgate-quickstart litellm portkey bifrost kong
+```
+
+The two suites take about `65 min`. The [raw results](../bench/compare/results/2026-12-02) are in `bench/compare/results/2026-12-02/`.
 
 The archived comparison records [how to configure the other gateways](https://github.com/ykakade/tollgate/blob/cf548f8da554840e073dc20e4494484d58619509/docs/comparison.md#measure-the-other-gateways).
 

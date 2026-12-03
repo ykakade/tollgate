@@ -52,6 +52,7 @@ type Result struct {
 	Seconds       float64   `json:"seconds"`
 	Requests      int       `json:"requests"`
 	Errors        int       `json:"errors"`
+	Saturated     int       `json:"saturated,omitempty"`
 	ErrorRate     float64   `json:"error_rate"`
 	FirstError    string    `json:"first_error,omitempty"`
 	RPS           float64   `json:"rps"`
@@ -269,14 +270,18 @@ func run(ctx context.Context, c runConfig) (*Result, error) {
 	}
 
 	var (
-		mu       sync.Mutex
-		samples  []sample
-		errCount int
-		firstErr string
+		mu        sync.Mutex
+		samples   []sample
+		errCount  int
+		lateCount int
+		firstErr  string
 	)
 	addErr := func(err error) {
 		mu.Lock()
 		errCount++
+		if errors.Is(err, errSaturated) {
+			lateCount++
+		}
 		if firstErr == "" {
 			firstErr = err.Error()
 		}
@@ -309,6 +314,7 @@ func run(ctx context.Context, c runConfig) (*Result, error) {
 		Seconds:     c.duration.Seconds(),
 		Requests:    len(samples),
 		Errors:      errCount,
+		Saturated:   lateCount,
 		FirstError:  firstErr,
 		RPS:         float64(len(samples)) / c.duration.Seconds(),
 		Time:        start.UTC().Truncate(time.Second),

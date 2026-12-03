@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
 - The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
+- The `overhead` and `proxy` suites of `bench/compare/run.sh`. They repeat the archived Anthropic benchmarks for the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, and they measure Tollgate again in the same run. The `tollgate-quickstart` target uses the configuration of the archived benchmarks. The load generator counts late starts in the `saturated` field. The raw results of 2026-12-02 are in `bench/compare/results/2026-12-02`.
+- The added TTFT, the CPU and memory at 1,000 requests each second, and the added latency with an upstream that has no delay, for the other gateways, in the README and in `docs/comparison.md`. LiteLLM did not sustain 1,000 requests each second. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so its TTFT and CPU values are not measurable.
 
 ### Removed
 
