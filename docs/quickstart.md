@@ -4,19 +4,22 @@ This page tells you how to install Tollgate, send a first request through it, an
 
 ## Install with Homebrew
 
-On macOS, install the Homebrew cask from the `ykakade/tap` tap:
+On macOS, add the Tollgate repository as a Homebrew tap, and then install the cask:
 
 ```sh
-brew install ykakade/tap/tollgate
+brew tap ykakade/tollgate https://github.com/ykakade/tollgate
+brew install ykakade/tollgate/tollgate
 tollgate version
 ```
+
+The `brew tap` command needs the full repository URL because the repository name does not start with `homebrew-`.
 
 The cask installs `tollgate` only. To get the `fakeprovider` test server too, use a release archive. The macOS binaries are not notarized, so the cask removes the macOS quarantine attribute after it installs the binary.
 
 The cask is available from v0.2.0. Homebrew compares the SHA-256 of the downloaded archive with the value in the cask. To verify the build provenance of the archive too, use the GitHub CLI on the file in the Homebrew cache:
 
 ```sh
-gh attestation verify "$(brew --cache --cask ykakade/tap/tollgate)" --repo ykakade/tollgate
+gh attestation verify "$(brew --cache --cask ykakade/tollgate/tollgate)" --repo ykakade/tollgate
 ```
 
 ## Install a release binary

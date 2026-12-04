@@ -6,18 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added
-
-- A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
-- The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
-- The `overhead` and `proxy` suites of `bench/compare/run.sh`. They repeat the archived Anthropic benchmarks for the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, and they measure Tollgate again in the same run. The `tollgate-quickstart` target uses the configuration of the archived benchmarks. The load generator counts late starts in the `saturated` field. The raw results of 2026-12-02 are in `bench/compare/results/2026-12-02`.
-- The added TTFT, the CPU and memory at 1,000 requests each second, and the added latency with an upstream that has no delay, for the other gateways, in the README and in `docs/comparison.md`. LiteLLM did not sustain 1,000 requests each second. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so its TTFT and CPU values are not measurable.
-
-### Removed
-
-- The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
-
-## [0.2.0] - 2026-11-29
+## [0.2.0] - 2026-12-04
 
 ### Added
 
@@ -37,7 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The `tollgate statusline` command for the Claude Code `statusLine` setting. It reads the budgets from the admin API. It also works when you start Claude Code yourself.
 - Release archives for macOS on amd64 and arm64, with the same checksums, signature and build provenance as the Linux archives.
 - Release archives for Windows on amd64 and arm64, as zip files, with the same checksums, signature and build provenance. The quick start tells you how to install and verify them in PowerShell, and how to verify the provenance of a Homebrew install.
-- A Homebrew cask, made by GoReleaser for the tap `ykakade/homebrew-tap`: `brew install ykakade/tap/tollgate`. GoReleaser pushes the cask only when the release workflow has the `HOMEBREW_TAP_GITHUB_TOKEN` secret. The release guide `docs/releasing.md` lists the setup.
+- A Homebrew cask in `Casks/tollgate.rb` of this repository, which is also the tap. For each release that is not a prerelease, GoReleaser commits the cask to `main` with the `GITHUB_TOKEN` of the release workflow. No secret is necessary. Install it with `brew tap ykakade/tollgate https://github.com/ykakade/tollgate` and `brew install ykakade/tollgate/tollgate`. The release guide `docs/releasing.md` tells how the release publishes the cask.
 - A Docker image `ghcr.io/ykakade/tollgate` for Linux on amd64 and arm64, built by the release workflow from the new multi-stage `Dockerfile`. It is distroless, runs as the user 65532, and has a `HEALTHCHECK` on `/healthz`. Each image has a keyless cosign signature, an SBOM and a GitHub build provenance attestation.
 - The `tollgate healthcheck` command. It sends a request to `/healthz` of a running gateway, for images that have no shell and no `curl`.
 - The `make image` and `make image-check` targets, and a CI job that builds the image and checks its health check.
@@ -45,6 +34,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. The [archived harness](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench) includes the `bench` target and the `BENCH_TARGET` option for other gateways. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
 - The `loadgen` flags `-mix`, `-rate` and `-header`, and the `loadgen chart` command.
 - A comparison of Tollgate with the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, with a source for each claim and the measured speed numbers, in `docs/comparison.md` and the README.
+- A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
+- The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
+- The `overhead` and `proxy` suites of `bench/compare/run.sh`. They repeat the archived Anthropic benchmarks for the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, and they measure Tollgate again in the same run. The `tollgate-quickstart` target uses the configuration of the archived benchmarks. The load generator counts late starts in the `saturated` field. The raw results of 2026-12-02 are in `bench/compare/results/2026-12-02`.
+- The added TTFT, the CPU and memory at 1,000 requests each second, and the added latency with an upstream that has no delay, for the other gateways, in the README and in `docs/comparison.md`. LiteLLM did not sustain 1,000 requests each second. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so its TTFT and CPU values are not measurable.
 
 ### Changed
 
@@ -52,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The 402 message of a tenant session budget names the tenant: `The session budget of the tenant "team" is ...`.
 - A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
 - A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.
+
+### Removed
+
+- The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
 
 ### Fixed
 

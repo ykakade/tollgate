@@ -1,6 +1,6 @@
 # Releasing
 
-This page is for maintainers. It tells you how a release is built and what to set up once before the Homebrew cask and the Docker image can be published.
+This page is for maintainers. It tells you how the release workflow builds a release and publishes the Homebrew cask, and what to set up once for the Docker image.
 
 ## What a release builds
 
@@ -8,7 +8,7 @@ The release workflow `.github/workflows/release.yml` runs for each tag that star
 
 | Job | Tool | Output |
 | --- | --- | --- |
-| `release` | GoReleaser, configured in `.goreleaser.yaml` | Archives for Linux, macOS and Windows on amd64 and arm64 (zip files for Windows), `checksums.txt` with a keyless cosign signature, build provenance attestations, and the Homebrew cask `tollgate` |
+| `release` | GoReleaser, configured in `.goreleaser.yaml` | Archives for Linux, macOS and Windows on amd64 and arm64 (zip files for Windows), `checksums.txt` with a keyless cosign signature, build provenance attestations, and the Homebrew cask `tollgate`. GoReleaser commits the cask to `Casks/tollgate.rb` on `main`. |
 | `image` | Docker Buildx, from the `Dockerfile` | The image `ghcr.io/ykakade/tollgate` for `linux/amd64` and `linux/arm64`, with an SBOM, a keyless cosign signature and a build provenance attestation |
 
 The `image` job starts only after the `release` job succeeds.
@@ -19,25 +19,27 @@ The `image` job starts only after the `release` job succeeds.
 2. Move the `Unreleased` entries of `CHANGELOG.md` to a section for the version.
 3. Push a tag `vX.Y.Z` on the commit on `main`.
 
-A tag with a prerelease suffix, for example `v0.2.0-rc.1`, makes a GitHub prerelease. GoReleaser does not push the Homebrew cask for it, and the image gets only the tag `0.2.0-rc.1`, not `latest`.
+A tag with a prerelease suffix, for example `v0.2.0-rc.1`, makes a GitHub prerelease. GoReleaser does not commit the Homebrew cask for it, and the image gets only the tag `0.2.0-rc.1`, not `latest`.
 
 ## One-time setup
 
-### Homebrew tap
+### Homebrew cask
 
-GoReleaser writes the cask to `dist/homebrew/Casks/tollgate.rb` in each release. It pushes the cask to the tap only when the secret `HOMEBREW_TAP_GITHUB_TOKEN` is set. Without the secret, the release still succeeds.
+The Homebrew cask needs no setup. The `ykakade/tollgate` repository is also the Homebrew tap, so you do not need a tap repository or a personal access token.
 
-1. Make a public repository `ykakade/homebrew-tap` with a `main` branch, for example with a README. Homebrew finds the tap `ykakade/tap` from this name. GoReleaser makes the `Casks` folder.
-2. Make a fine-grained personal access token with access to `ykakade/homebrew-tap` only, and the repository permission **Contents: Read and write**. The `GITHUB_TOKEN` of the workflow cannot write to another repository.
-3. In `ykakade/tollgate`, add the token as the Actions secret `HOMEBREW_TAP_GITHUB_TOKEN`.
-4. After the next release, check the cask:
+GoReleaser writes the cask to `dist/homebrew/Casks/tollgate.rb` in each release. After a release that is not a prerelease, GoReleaser commits the cask to `Casks/tollgate.rb` on `main`. It uses the `GITHUB_TOKEN` of the `release` job, which has the permission `contents: write`. No secret is necessary.
 
-   ```sh
-   brew install ykakade/tap/tollgate
-   tollgate version
-   ```
+A commit that the `GITHUB_TOKEN` makes does not start new workflow runs. Thus the cask commit does not start CI or a release. After a release, pull `main` before you make a new commit, because `main` has the cask commit.
 
-A release that ran without the secret has no cask in the tap. The next release with the secret pushes a cask for its own version.
+If `main` gets branch protection later, the `release` job cannot commit the cask. Before you add the protection, change how the release workflow publishes the cask.
+
+To check the cask after a release:
+
+```sh
+brew tap ykakade/tollgate https://github.com/ykakade/tollgate
+brew install ykakade/tollgate/tollgate
+tollgate version
+```
 
 The macOS binaries are not signed or notarized. The cask removes the quarantine attribute after the install, so Gatekeeper does not block the binary. To sign and notarize instead, add an Apple Developer ID certificate and the `notarize` section of GoReleaser, and then remove the `hooks` of the cask.
 
