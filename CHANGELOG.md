@@ -6,18 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added
-
-- A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
-- The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
-- The `overhead` and `proxy` suites of `bench/compare/run.sh`. They repeat the archived Anthropic benchmarks for the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, and they measure Tollgate again in the same run. The `tollgate-quickstart` target uses the configuration of the archived benchmarks. The load generator counts late starts in the `saturated` field. The raw results of 2026-12-02 are in `bench/compare/results/2026-12-02`.
-- The added TTFT, the CPU and memory at 1,000 requests each second, and the added latency with an upstream that has no delay, for the other gateways, in the README and in `docs/comparison.md`. LiteLLM did not sustain 1,000 requests each second. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so its TTFT and CPU values are not measurable.
-
-### Removed
-
-- The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
-
-## [0.2.0] - 2026-11-29
+## [0.2.0] - 2026-12-04
 
 ### Added
 
@@ -45,6 +34,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A gateway overhead benchmark. It sends the same mix of streamed and not streamed Anthropic requests, with small and 100 KiB prompts, direct to the fake provider and through Tollgate. The fake provider waits 300 ms before the first token, so the upstream is the same in each run. It measures the added latency and time to first token at p50, p90 and p99, the throughput, the error rate, and the CPU and memory of the gateway. The [archived harness](https://github.com/ykakade/tollgate/tree/cf548f8da554840e073dc20e4494484d58619509/bench) includes the `bench` target and the `BENCH_TARGET` option for other gateways. The method and the results are in `docs/benchmark.md`, and the chart is `docs/assets/bench.svg`.
 - The `loadgen` flags `-mix`, `-rate` and `-header`, and the `loadgen chart` command.
 - A comparison of Tollgate with the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, with a source for each claim and the measured speed numbers, in `docs/comparison.md` and the README.
+- A gateway comparison benchmark in `bench/compare`. It sends OpenAI chat completions with 1 KiB and 100 KiB prompts to the fake provider, through Tollgate, the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway. The benchmark puts a direct trial before and after each gateway trial. Run `bench/compare/run.sh` to run it. The raw results of 2026-12-01 are in `bench/compare/results/2026-12-01`.
+- The measured throughput and added latency of the five gateways in `docs/comparison.md`, with the machine, the versions and the image digests.
+- The `overhead` and `proxy` suites of `bench/compare/run.sh`. They repeat the archived Anthropic benchmarks for the LiteLLM proxy, the Portkey gateway, Bifrost and Kong AI Gateway, and they measure Tollgate again in the same run. The `tollgate-quickstart` target uses the configuration of the archived benchmarks. The load generator counts late starts in the `saturated` field. The raw results of 2026-12-02 are in `bench/compare/results/2026-12-02`.
+- The added TTFT, the CPU and memory at 1,000 requests each second, and the added latency with an upstream that has no delay, for the other gateways, in the README and in `docs/comparison.md`. LiteLLM did not sustain 1,000 requests each second. Portkey 1.15.2 returns HTTP 500 for streamed Anthropic Messages requests, so its TTFT and CPU values are not measurable.
 
 ### Changed
 
@@ -52,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The 402 message of a tenant session budget names the tenant: `The session budget of the tenant "team" is ...`.
 - A build without version control data, such as the Docker image, can set the version and the commit of `tollgate version` with `-ldflags -X`. The values that the Go toolchain records still take precedence.
 - A README for teams that evaluate Tollgate for production: install options, a production configuration example, a Mermaid architecture diagram, supported APIs and providers, observability, security, deployment notes, known limits, and the versioning policy. The README no longer has the sample budget output, the sticky routing replay chart, or the FAQ. The guides and the new README sections have the same information.
+
+### Removed
+
+- The benchmark harness and the Remotion launch video. The benchmark reports and their published measurements remain available.
 
 ### Fixed
 
