@@ -1,8 +1,9 @@
 # GoReleaser configuration. The release workflow runs it for each version
 # tag. Releases build only in CI. Run "goreleaser release --snapshot --clean
-# --skip=sign" to check the archives and the Homebrew cask locally. The
-# Docker image is built from the Dockerfile by the release workflow, not
-# by GoReleaser.
+# --skip=sign" to check the archives and the Homebrew cask locally. For a
+# release that is not a prerelease, GoReleaser also commits the cask to
+# Casks/tollgate.rb on main. The release workflow builds the Docker image
+# from the Dockerfile, not GoReleaser.
 version: 2
 
 project_name: tollgate
@@ -64,10 +65,13 @@ signs:
 changelog:
   disable: true
 
-# A Homebrew cask in the tap ykakade/homebrew-tap. Install it with
-# "brew install ykakade/tap/tollgate". GoReleaser pushes the cask only when
-# HOMEBREW_TAP_GITHUB_TOKEN is set, and not for prereleases, so a release
-# works before the tap exists. See docs/releasing.md.
+# A Homebrew cask in this repository. The repository is also the tap:
+#   brew tap ykakade/tollgate https://github.com/ykakade/tollgate
+#   brew install ykakade/tollgate/tollgate
+# GoReleaser commits Casks/tollgate.rb to main. The repository block sets no
+# token, so GoReleaser uses the GITHUB_TOKEN of the release job, which has
+# "contents: write". With "skip_upload: auto", a prerelease does not change
+# the cask. See docs/releasing.md.
 homebrew_casks:
   - name: tollgate
     ids: [default]
@@ -80,12 +84,11 @@ homebrew_casks:
       name: goreleaserbot
       email: bot@goreleaser.com
     commit_msg_template: "chore: update the tollgate cask to {{ .Tag }}"
-    skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+    skip_upload: auto
     repository:
       owner: ykakade
-      name: homebrew-tap
+      name: tollgate
       branch: main
-      token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
     # The macOS binaries are not signed or notarized. Without this hook,
     # Gatekeeper blocks the binary that Homebrew downloads.
     hooks:
