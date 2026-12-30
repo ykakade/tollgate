@@ -77,7 +77,7 @@ When Tollgate gets `SIGTERM` or `SIGINT`, it drains ([ADR 0013](adr/0013-gracefu
 1. `/readyz` gets status 503, so the load balancer stops sending new requests.
 2. The listener stays open. New requests get status 503 with `retry-after: 5`.
 3. Open requests and streams continue for up to `server.drain_timeout`.
-4. When all requests are done, or when `drain_timeout` ends, Tollgate cancels the remaining requests and stops.
+4. When all requests are done, or when `drain_timeout` ends, Tollgate cancels the remaining requests, closes connections that have not sent a request, and stops.
 
 A second `SIGTERM` or `SIGINT` cancels the open requests at once.
 

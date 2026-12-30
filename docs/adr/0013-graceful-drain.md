@@ -26,4 +26,5 @@ On `SIGTERM`, Tollgate does these steps:
 ## Consequences
 
 - A deploy can take up to `drain_timeout` for each copy.
+- A connection that has not sent a request does not delay shutdown.
 - The orchestrator must give a termination grace period that is longer than `drain_timeout`.

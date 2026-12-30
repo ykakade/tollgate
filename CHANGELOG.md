@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- A connection that has not sent a complete request, such as a browser preconnect, no longer delays shutdown by 5 seconds. Tollgate closes it when it stops.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
