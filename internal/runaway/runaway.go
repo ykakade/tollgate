@@ -55,12 +55,148 @@ type use struct {
 	key  string
 }
 
-// result is the result of one tool use.
+// rawUse is a tool use before its result is judged.
+type rawUse struct {
+	tool   string
+	input  []byte
+	result *result
+}
+
+// result is the result of one tool use. Most results are never needed, so
+// Scan keeps the raw JSON content and reads its text only when a failed tool
+// use needs it (see outcome).
 type result struct {
-	// text is the result with its digits masked (see maskDigits).
-	text []byte
+	// content is the raw JSON content of the result.
+	content jsontext.Value
+	// isError is the is_error flag of an Anthropic result.
+	isError bool
+	// guess is true for an OpenAI result: Failed finds the failure in the
+	// text (ADR 0040).
+	guess bool
+	// done is true after outcome has judged the result.
+	done bool
 	// failed is true if the result counts as a failure.
 	failed bool
+	// text is the masked text of a failed result.
+	text []byte
+}
+
+// outcome returns the masked text of the result and true if the result
+// counts as a failure. An Anthropic result masks each run of digits (see
+// maskDigits), an OpenAI result only the values that maskVolatile finds.
+func (r *result) outcome() ([]byte, bool) {
+	if r.done {
+		return r.text, r.failed
+	}
+	r.done = true
+	if !r.guess {
+		if !r.isError {
+			return nil, false
+		}
+		r.text = maskDigits(resultText(r.content))
+		r.failed = true
+		return r.text, true
+	}
+	text := resultText(r.content)
+	if !Failed(text) {
+		return nil, false
+	}
+	r.text = maskVolatile(text)
+	r.failed = true
+	return r.text, true
+}
+
+// matcher holds the failed uses of the latest tool turn and counts the
+// turns that repeat each of them.
+type matcher struct {
+	// latest is the failed uses of the latest tool turn, in the order
+	// that Scan reads them.
+	latest []use
+	// counts is the number of turns with a failed use of each key of the
+	// latest tool turn.
+	counts map[string]int
+	// wanted holds the tool names and canonical inputs of the latest
+	// tool turn, so that older results are judged only for matching uses.
+	wanted map[string]map[string]struct{}
+}
+
+// start judges the uses of the latest tool turn.
+func startMatcher(raw []rawUse) (*matcher, bool) {
+	m := &matcher{
+		counts: make(map[string]int),
+		wanted: make(map[string]map[string]struct{}),
+	}
+	for _, u := range raw {
+		if u.result == nil {
+			continue
+		}
+		text, failed := u.result.outcome()
+		if !failed {
+			continue
+		}
+		in := canonicalInput(u.input)
+		key := fingerprintCanonical(u.tool, in, text)
+		m.latest = append(m.latest, use{tool: u.tool, key: key})
+		m.counts[key] = 1
+		byTool := m.wanted[u.tool]
+		if byTool == nil {
+			byTool = make(map[string]struct{})
+			m.wanted[u.tool] = byTool
+		}
+		byTool[string(in)] = struct{}{}
+	}
+	return m, len(m.latest) > 0
+}
+
+// addTurn judges the matching uses of an older tool turn and counts the
+// keys it repeats.
+func (m *matcher) addTurn(raw []rawUse) {
+	var seen map[string]struct{}
+	for _, u := range raw {
+		if u.result == nil {
+			continue
+		}
+		byTool := m.wanted[u.tool]
+		if byTool == nil {
+			continue
+		}
+		in := canonicalInput(u.input)
+		if _, ok := byTool[string(in)]; !ok {
+			continue
+		}
+		text, failed := u.result.outcome()
+		if !failed {
+			continue
+		}
+		key := fingerprintCanonical(u.tool, in, text)
+		if _, tracked := m.counts[key]; !tracked {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		m.counts[key]++
+	}
+}
+
+// finding returns the failed use of the latest tool turn with the most
+// repeats. The first use wins a tie.
+func (m *matcher) finding(turns, latest int) (Finding, bool) {
+	var best Finding
+	for _, u := range m.latest {
+		if n := m.counts[u.key]; n > best.Repeats {
+			best = Finding{Tool: toolName(u.tool), Key: u.key, Repeats: n}
+		}
+	}
+	if best.Repeats == 0 {
+		return Finding{}, false
+	}
+	best.Turns, best.Position = turns, latest
+	return best, true
 }
 
 // Markers that a message must contain to be a tool turn or to hold a tool
@@ -92,10 +228,10 @@ func Scan(api config.API, msgs Messages, window int) (Finding, bool) {
 	if api == config.APIOpenAI {
 		marker, parse = openaiMarker, openaiMessage
 	}
-	results := make(map[string]result)
-	var turns [][]use
-	latest := -1
-	for i := msgs.MessageCount() - 1; i >= 0 && len(turns) < window; i-- {
+	results := make(map[string]*result)
+	var m *matcher
+	turns, latest := 0, -1
+	for i := msgs.MessageCount() - 1; i >= 0 && turns < window; i-- {
 		raw := msgs.Message(i)
 		if !bytes.Contains(raw, marker) {
 			if latest < 0 && isAssistant(raw) {
@@ -105,39 +241,30 @@ func Scan(api config.API, msgs Messages, window int) (Finding, bool) {
 			}
 			continue
 		}
-		uses, kind := parse(raw, results)
+		rawUses, kind := parse(raw, results)
 		switch kind {
 		case toolTurn:
 			if latest < 0 {
 				latest = i
+				var ok bool
+				m, ok = startMatcher(rawUses)
+				if !ok {
+					return Finding{}, false
+				}
+			} else {
+				m.addTurn(rawUses)
 			}
-			turns = append(turns, uses)
+			turns++
 		case assistantText:
 			if latest < 0 {
 				return Finding{}, false
 			}
 		}
 	}
-	if len(turns) == 0 {
+	if m == nil {
 		return Finding{}, false
 	}
-	var best Finding
-	for _, u := range turns[0] {
-		n := 0
-		for _, t := range turns {
-			if slices.ContainsFunc(t, func(v use) bool { return v.key == u.key }) {
-				n++
-			}
-		}
-		if n > best.Repeats {
-			best = Finding{Tool: toolName(u.tool), Key: u.key, Repeats: n}
-		}
-	}
-	if best.Repeats == 0 {
-		return Finding{}, false
-	}
-	best.Turns, best.Position = len(turns), latest
-	return best, true
+	return m.finding(turns, latest)
 }
 
 // maxToolName is the longest tool name in a Finding, in bytes. The name
@@ -205,9 +332,9 @@ type anthropicBlock struct {
 }
 
 // anthropicMessage reads one message of the Anthropic API. It adds the
-// tool results of a user message to results, and returns the failed tool
-// uses of an assistant message.
-func anthropicMessage(raw []byte, results map[string]result) ([]use, messageKind) {
+// tool results of a user message to results, and returns the tool uses of
+// an assistant message.
+func anthropicMessage(raw []byte, results map[string]*result) ([]rawUse, messageKind) {
 	var m anthropicMsg
 	if json.Unmarshal(raw, &m) != nil {
 		return nil, other
@@ -221,20 +348,20 @@ func anthropicMessage(raw []byte, results map[string]result) ([]use, messageKind
 	case "user":
 		for _, b := range blocks {
 			if b.Type == "tool_result" && b.ToolUseID != "" {
-				results[b.ToolUseID] = result{text: maskDigits(resultText(b.Content)), failed: b.IsError}
+				results[b.ToolUseID] = &result{content: b.Content, isError: b.IsError}
 			}
 		}
 		return nil, other
 	case "assistant":
-		var uses []use
+		var uses []rawUse
 		tools := 0
 		for _, b := range blocks {
 			if b.Type != "tool_use" {
 				continue
 			}
 			tools++
-			if r, ok := results[b.ID]; ok && r.failed {
-				uses = append(uses, use{tool: b.Name, key: fingerprint(b.Name, b.Input, r.text)})
+			if r, ok := results[b.ID]; ok {
+				uses = append(uses, rawUse{tool: b.Name, input: b.Input, result: r})
 			}
 		}
 		if tools == 0 {
@@ -261,9 +388,9 @@ type openaiCall struct {
 }
 
 // openaiMessage reads one message of the OpenAI API. It adds the result of
-// a tool message to results, and returns the failed tool uses of an
-// assistant message.
-func openaiMessage(raw []byte, results map[string]result) ([]use, messageKind) {
+// a tool message to results, and returns the tool uses of an assistant
+// message.
+func openaiMessage(raw []byte, results map[string]*result) ([]rawUse, messageKind) {
 	var m openaiMsg
 	if json.Unmarshal(raw, &m) != nil {
 		return nil, other
@@ -271,17 +398,17 @@ func openaiMessage(raw []byte, results map[string]result) ([]use, messageKind) {
 	switch m.Role {
 	case "tool":
 		if m.ToolCallID != "" {
-			results[m.ToolCallID] = openaiResult(resultText(m.Content))
+			results[m.ToolCallID] = &result{content: m.Content, guess: true}
 		}
 		return nil, other
 	case "assistant":
 		if len(m.ToolCalls) == 0 {
 			return nil, assistantText
 		}
-		var uses []use
+		var uses []rawUse
 		for _, c := range m.ToolCalls {
-			if r, ok := results[c.ID]; ok && r.failed {
-				uses = append(uses, use{tool: c.Function.Name, key: fingerprint(c.Function.Name, []byte(c.Function.Arguments), r.text)})
+			if r, ok := results[c.ID]; ok {
+				uses = append(uses, rawUse{tool: c.Function.Name, input: []byte(c.Function.Arguments), result: r})
 			}
 		}
 		return uses, toolTurn
@@ -289,29 +416,35 @@ func openaiMessage(raw []byte, results map[string]result) ([]use, messageKind) {
 	return nil, other
 }
 
+// canonicalInput returns the canonical JSON of input if input is valid
+// JSON, so that the order of the members and white space do not change the
+// key. Otherwise it returns input.
+func canonicalInput(input []byte) []byte {
+	in := jsontext.Value(slices.Clone(input))
+	if in.Canonicalize() != nil {
+		return input
+	}
+	return in
+}
+
 // fingerprint returns the key of a failed tool use. The input is
 // canonicalized if it is valid JSON, so the order of the members and white
 // space do not change the key.
 func fingerprint(tool string, input, text []byte) string {
-	in := jsontext.Value(slices.Clone(input))
-	if in.Canonicalize() != nil {
-		in = jsontext.Value(input)
-	}
+	return fingerprintCanonical(tool, canonicalInput(input), text)
+}
+
+// fingerprintCanonical returns the key of a failed tool use from its
+// canonical input.
+func fingerprintCanonical(tool string, input, text []byte) string {
 	h := sha256.New()
-	for _, part := range [][]byte{[]byte(tool), in, text} {
+	for _, part := range [][]byte{[]byte(tool), input, text} {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
 		h.Write(n[:])
 		h.Write(part)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
-}
-
-// openaiResult returns the result of an OpenAI tool use with the text raw:
-// the text with its volatile values masked, and a failure if Failed finds
-// one in the text.
-func openaiResult(raw []byte) result {
-	return result{text: maskVolatile(raw), failed: Failed(raw)}
 }
 
 // resultText returns the text of a tool result: a JSON string, or the text
