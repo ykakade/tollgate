@@ -3,7 +3,6 @@
 package provider
 
 import (
-	"fmt"
 	"syscall"
 	"time"
 )
@@ -20,16 +19,15 @@ const (
 	tcpUserTimeout = 28 * time.Second
 )
 
-// controlSocket sets TCP_USER_TIMEOUT on a new TCP socket.
+// controlSocket sets TCP_USER_TIMEOUT on a new TCP socket. It is best effort:
+// TCP_USER_TIMEOUT is an improvement, not a requirement. Some kernels and
+// sandboxes do not permit the option, so a failed call must not fail the dial.
+// The keepalive settings still close a dead connection.
 func controlSocket(_, _ string, c syscall.RawConn) error {
-	var sockErr error
-	if err := c.Control(func(fd uintptr) {
-		sockErr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_TCP, tcpUserTimeoutOption, int(tcpUserTimeout/time.Millisecond))
-	}); err != nil {
-		return err
-	}
-	if sockErr != nil {
-		return fmt.Errorf("set TCP_USER_TIMEOUT: %w", sockErr)
-	}
+	// A kernel or sandbox that rejects the option still keeps the keepalive
+	// settings, so ignore the error.
+	_ = c.Control(func(fd uintptr) {
+		_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_TCP, tcpUserTimeoutOption, int(tcpUserTimeout/time.Millisecond))
+	})
 	return nil
 }
