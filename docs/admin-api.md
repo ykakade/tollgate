@@ -32,6 +32,7 @@ If the API returns status 401, enter the configured admin token.
 
 All endpoints below use `GET` and return JSON. Errors have an `error` string and a suitable HTTP status.
 API responses use `Cache-Control: no-store`. No endpoint returns key hashes, provider secrets or prompt bodies.
+The admin API and the dashboard use gzip if the client accepts it and the body is 1 KiB or larger, and set `Vary: Accept-Encoding`.
 
 | Path | Result |
 | --- | --- |

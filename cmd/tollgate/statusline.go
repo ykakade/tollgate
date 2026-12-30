@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -100,7 +101,7 @@ func runStatusline(ctx context.Context, args []string, stdin io.Reader, stdout, 
 	session := firstNonEmpty(*sessionFlag, getenv(envSession), headerSession(getenv(envCustomHeaders)))
 
 	model := statusModel(stdin)
-	c := &adminClient{base: adminURL, token: getenv(envAdminToken), http: &http.Client{Timeout: statusTimeout}}
+	c := &adminClient{base: adminURL, token: getenv(envAdminToken), http: adminHTTPClient(adminURL)}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	st := fetchStatus(ctx, c, session, *tenantFlag)
@@ -141,6 +142,24 @@ func statusModel(stdin io.Reader) string {
 		return ""
 	}
 	return in.Model.DisplayName
+}
+
+// adminHTTPClient returns the HTTP client of the admin URL. A loopback
+// host does not ask for gzip, because compression adds CPU time on loopback.
+func adminHTTPClient(raw string) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if u, err := url.Parse(raw); err == nil && isLoopbackHost(u.Hostname()) {
+		transport.DisableCompression = true
+	}
+	return &http.Client{Transport: transport, Timeout: statusTimeout}
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // adminClient sends GET requests to the admin API.
