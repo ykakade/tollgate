@@ -183,6 +183,119 @@ func TestStatusline(t *testing.T) {
 	}
 }
 
+func TestStatuslineKeysQuery(t *testing.T) {
+	events := []usage.Event{
+		{TS: statusNow.Add(-72 * time.Hour), TenantID: "team", KeyID: "laptop", Status: 200, CostMicroUSD: 10_000_000},
+		{TS: statusNow.Add(-20 * time.Minute), TenantID: "team", KeyID: "laptop", SessionID: "task-1", Status: 200, CostMicroUSD: 1_250_000},
+		{TS: statusNow.Add(-10 * time.Minute), TenantID: "team", KeyID: "laptop", SessionID: "task-1", Status: 200, CostMicroUSD: 1_005_000},
+		{TS: statusNow.Add(-5 * time.Minute), TenantID: "solo", KeyID: "phone", SessionID: "solo-task", Status: 200, CostMicroUSD: 123_456},
+	}
+	cfg, err := config.Parse("tollgate.yaml", []byte(statusConfig(teamTenant+soloTenant)), config.Env{LookupEnv: func(string) (string, bool) { return "key", true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix := usage.NewIndex(100)
+	for _, e := range events {
+		ix.Emit(e)
+	}
+	api := &admin.API{Index: ix, Config: cfg, Breakers: func() []telemetry.BreakerState { return nil }, Now: func() time.Time { return statusNow }}
+	handler := admin.Handler(admin.Options{Metrics: http.NotFoundHandler(), Token: statusAdminToken, API: api.Handler()})
+	newServer := func(ignoreKeysTenant bool) (*httptest.Server, *[]string) {
+		var queries []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			queries = append(queries, r.URL.Path+"?"+r.URL.RawQuery)
+			if ignoreKeysTenant && r.URL.Path == "/admin/v1/keys" {
+				r2 := r.Clone(r.Context())
+				q := r2.URL.Query()
+				q.Del("tenant")
+				r2.URL.RawQuery = q.Encode()
+				handler.ServeHTTP(w, r2)
+				return
+			}
+			handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv, &queries
+	}
+	newSrv, newQueries := newServer(false)
+	oldSrv, oldQueries := newServer(true)
+	keysQuery := func(queries []string) string {
+		for _, q := range queries {
+			if strings.HasPrefix(q, "/admin/v1/keys") {
+				return q
+			}
+		}
+		return ""
+	}
+	env := map[string]string{envAdminToken: statusAdminToken, "NO_COLOR": "1"}
+	run := func(srvURL string, queries *[]string, args ...string) string {
+		*queries = nil
+		code, stdout, stderr := runStatus(t, env, "", append([]string{"-admin-url", srvURL}, args...)...)
+		if code != exitOK || stderr != "" {
+			t.Fatalf("%s: exit code %d, stderr %q", args, code, stderr)
+		}
+		return strings.TrimSuffix(stdout, "\n")
+	}
+	tests := []struct {
+		name      string
+		args      []string
+		want      string
+		wantQuery string
+	}{
+		{
+			name: "tenant flag", args: []string{"-tenant", "team"},
+			want: "month $37.74 left of $50.00", wantQuery: "/admin/v1/keys?tenant=team",
+		},
+		{
+			name: "session tenant", args: []string{"-session", "task-1"},
+			want: "session $2.74 left of $5.00 | month $37.74 left of $50.00", wantQuery: "/admin/v1/keys?tenant=team",
+		},
+		{
+			name: "unknown tenant", args: []string{"-tenant", "nobody"},
+			want: `Tollgate: the configuration has no tenant "nobody"`, wantQuery: "/admin/v1/keys?tenant=nobody",
+		},
+		{
+			name: "new session with two tenants", args: []string{"-session", "new-task"},
+			want: "Tollgate: no request in this session yet", wantQuery: "/admin/v1/keys?",
+		},
+		{
+			name: "no session with two tenants",
+			want: "Tollgate: no request in this session yet", wantQuery: "/admin/v1/keys?",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := run(newSrv.URL, newQueries, tt.args...); got != tt.want {
+				t.Errorf("status line = %q, want %q", got, tt.want)
+			}
+			if got := keysQuery(*newQueries); got != tt.wantQuery {
+				t.Errorf("keys request = %q, want %q", got, tt.wantQuery)
+			}
+		})
+	}
+	// An old server ignores the tenant parameter of /admin/v1/keys and
+	// returns all tenants. The command must find its tenant in that list.
+	for _, tt := range []struct {
+		name      string
+		args      []string
+		want      string
+		wantQuery string
+	}{
+		{"tenant flag", []string{"-tenant", "team"}, "month $37.74 left of $50.00", "/admin/v1/keys?tenant=team"},
+		{"session tenant", []string{"-session", "task-1"}, "session $2.74 left of $5.00 | month $37.74 left of $50.00", "/admin/v1/keys?tenant=team"},
+		{"unknown tenant", []string{"-tenant", "nobody"}, `Tollgate: the configuration has no tenant "nobody"`, "/admin/v1/keys?tenant=nobody"},
+	} {
+		t.Run("old server "+tt.name, func(t *testing.T) {
+			if got := run(oldSrv.URL, oldQueries, tt.args...); got != tt.want {
+				t.Errorf("old server status line = %q, want %q", got, tt.want)
+			}
+			if got := keysQuery(*oldQueries); got != tt.wantQuery {
+				t.Errorf("old server keys request = %q, want %q", got, tt.wantQuery)
+			}
+		})
+	}
+}
+
 func TestStatuslineColor(t *testing.T) {
 	events := []usage.Event{
 		{TS: statusNow.Add(-time.Minute), TenantID: "team", KeyID: "laptop", SessionID: "warn", Status: 200, CostMicroUSD: 3_000_000},

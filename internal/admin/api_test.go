@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -174,6 +175,72 @@ func TestAPIBreakersKeysInfo(t *testing.T) {
 	}
 	if getJSON(t, h, "/admin/v1/info", &info); info.Version != "v0.0.0-test" || info.Events != 5 {
 		t.Errorf("info: %+v", info)
+	}
+}
+
+func TestAPIKeysTenant(t *testing.T) {
+	const cfgYAML = `version: 1
+providers:
+  anthropic: {kind: anthropic, api_key: env:K}
+routes:
+  - model: claude-sonnet-5-5
+    api: anthropic
+    targets: [{provider: anthropic}]
+tenants:
+  - id: alpha
+    keys:
+      - {id: shared, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+      - {id: extra, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000002"}
+    models: [claude-sonnet-5-5]
+    budgets: [{window: month, limit_usd: 50}]
+  - id: beta
+    keys:
+      - {id: shared, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000003"}
+    models: [claude-sonnet-5-5]
+    budgets: [{window: month, limit_usd: 50}]
+`
+	cfg, err := config.Parse("keys.yaml", []byte(cfgYAML), config.Env{LookupEnv: func(string) (string, bool) { return "key", true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix := usage.NewIndex(100)
+	for _, e := range []usage.Event{
+		{TS: apiNow.Add(-2 * time.Hour), TenantID: "alpha", KeyID: "shared", Status: 200, CostMicroUSD: 100},
+		{TS: apiNow.Add(-time.Hour), TenantID: "alpha", KeyID: "extra", Status: 200, CostMicroUSD: 50},
+		{TS: apiNow.Add(-30 * time.Minute), TenantID: "beta", KeyID: "shared", Status: 200, CostMicroUSD: 700},
+	} {
+		ix.Emit(e)
+	}
+	h := (&API{Index: ix, Config: cfg, Now: func() time.Time { return apiNow }}).Handler()
+
+	var full struct {
+		Tenants []tenantView `json:"tenants"`
+	}
+	if code := getJSON(t, h, "/admin/v1/keys", &full); code != http.StatusOK || len(full.Tenants) != 2 {
+		t.Fatalf("all tenants: %d %+v", code, full)
+	}
+	if full.Tenants[0].Keys[0].CostMicroUSD != 100 || full.Tenants[1].Keys[0].CostMicroUSD != 700 {
+		t.Fatalf("spend of the keys with the same ID: %+v", full.Tenants)
+	}
+	for _, want := range full.Tenants {
+		var got struct {
+			Tenants []tenantView `json:"tenants"`
+		}
+		if code := getJSON(t, h, "/admin/v1/keys?tenant="+want.ID, &got); code != http.StatusOK {
+			t.Fatalf("tenant %s: status %d", want.ID, code)
+		}
+		if len(got.Tenants) != 1 || !reflect.DeepEqual(got.Tenants[0], want) {
+			t.Errorf("tenant %s: got %+v, want %+v", want.ID, got.Tenants, want)
+		}
+	}
+	code, body := get(t, h, "/admin/v1/keys?tenant=nobody", "")
+	if code != http.StatusOK || body != `{"tenants":[]}` {
+		t.Errorf("unknown tenant: %d %s", code, body)
+	}
+	_, empty := get(t, h, "/admin/v1/keys?tenant=", "")
+	_, all := get(t, h, "/admin/v1/keys", "")
+	if empty != all {
+		t.Errorf("empty tenant changed the response: %s", empty)
 	}
 }
 

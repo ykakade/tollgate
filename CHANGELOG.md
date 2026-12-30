@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- `tollgate statusline` sends the `tenant` parameter to `/admin/v1/keys`, so the admin API reads and sends only the budgets of that tenant. `/admin/v1/keys` accepts an optional `tenant` parameter. An unknown tenant returns an empty `tenants` list.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
