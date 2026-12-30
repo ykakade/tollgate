@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- A stopped or slow reader of standard error no longer stops requests. Tollgate puts log lines in a 4 MiB log buffer and drops new access log lines when the buffer is full. When the reader works again, Tollgate writes one `log lines dropped` warning with the number of dropped lines. `WARN` and `ERROR` lines use a reserved part of the buffer. The new `tollgate_log_lines_dropped_total` counter counts the dropped lines. See [logs](docs/operations.md#logs) and ADR 0042.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

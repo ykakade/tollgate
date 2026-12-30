@@ -28,6 +28,7 @@ All Tollgate metrics have the prefix `tollgate_`. The Go runtime metrics (`go_*`
 | `tollgate_limit_rejections_total` | counter | `kind` | Requests that a limit refused: `requests`, `tokens`, `budget` or `runaway`. |
 | `tollgate_active_streams` | gauge | none | Event streams that Tollgate sends to clients now. |
 | `tollgate_usage_events_dropped_total` | counter | `sink` | Usage events that Tollgate did not write, because the queue was full or the file failed. |
+| `tollgate_log_lines_dropped_total` | counter | none | Log lines that Tollgate did not write, because the log buffer was full. |
 | `tollgate_session_target_switches_total` | counter | `route`, `provider` | Requests that changed target from the previous request of their session. |
 | `tollgate_cache_loss_micro_usd_total` | counter | `route`, `provider` | Upper bound of extra input cost after a target switch. |
 | `tollgate_session_budget_warnings_total` | counter | none | Requests that crossed the configured session warning ratio. |

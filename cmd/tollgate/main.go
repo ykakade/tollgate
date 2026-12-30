@@ -23,6 +23,7 @@ import (
 	"github.com/ykakade/tollgate/internal/buildinfo"
 	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
+	"github.com/ykakade/tollgate/internal/logbuf"
 	"github.com/ykakade/tollgate/internal/server"
 	"github.com/ykakade/tollgate/internal/telemetry"
 	"github.com/ykakade/tollgate/internal/usage"
@@ -187,13 +188,17 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) int {
 	if !ok {
 		return exitError
 	}
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	logw := logbuf.New(stderr, logbuf.DefaultLimit)
+	defer func() { _ = logw.Close() }()
+	stderr = logw
+	logger := slog.New(slog.NewJSONHandler(logw, nil))
 	adapters, err := server.NewAdapters(ctx, cfg.Providers, server.AdapterOptions{})
 	if err != nil {
 		fmt.Fprintf(stderr, "Tollgate cannot start the providers: %v\n", err)
 		return exitError
 	}
 	metrics := telemetry.NewMetrics()
+	metrics.WatchLogDropped(logw.Dropped)
 	tracer, closeTracer, err := newTracer(ctx, cfg.Telemetry, logger)
 	if err != nil {
 		fmt.Fprintf(stderr, "Tollgate cannot start the tracer: %v\n", err)

@@ -48,6 +48,7 @@ Each record has a number, a status, and a date. To change a decision, write a ne
 | [0039](0039-early-stop-charge.md) | Charge the exact input of a stream that stops early | Accepted |
 | [0040](0040-runaway-openai.md) | Guess OpenAI tool failures from the result, and check Responses API requests | Accepted |
 | [0041](0041-invariants.md) | Invariants | Accepted |
+| [0042](0042-log-buffer.md) | Buffer log lines and drop them when the reader stops | Accepted |
 
 ## Template
 

@@ -89,6 +89,8 @@ If no request is open, Tollgate stops at once and closes the listener. To give t
 
 Tollgate writes one JSON line to standard error for each request. The message of the line is `request done`.
 
+Tollgate holds log lines in a log buffer of 4 MiB before it writes them to standard error. A slow or stopped reader of standard error then does not block requests. If the reader stops and the buffer becomes full, Tollgate drops new access log lines and serves requests. `WARN` and `ERROR` lines use one eighth of the buffer, so Tollgate keeps them longer. If that part is also full, Tollgate drops them too. Tollgate counts all dropped lines in `tollgate_log_lines_dropped_total`. When the reader works again, Tollgate writes one `log lines dropped` warning. The warning has a `dropped` field with the number of lines since the last warning. If a write to standard error fails, Tollgate discards that chunk and continues. At shutdown, Tollgate waits up to 2 s to write the buffer. If the reader stays stopped, the other lines do not arrive. A crash or `SIGKILL` loses the lines in the buffer. See [ADR 0042](adr/0042-log-buffer.md).
+
 Tollgate never logs request bodies, response bodies, client keys or provider keys ([ADR 0010](adr/0010-logging.md)).
 
 | Field | Description |
@@ -126,6 +128,7 @@ Tollgate also writes these warnings:
 | `upstream attempt failed, trying again` | An upstream failure caused a retry or fallback. The line names the current and next targets. |
 | `circuit breaker changed` | A breaker changed state. The line names the provider, model, region, and old and new states. |
 | `usage events dropped` | At shutdown: the number of usage events that Tollgate did not write, because the queue was full or the file failed. |
+| `log lines dropped` | The log buffer was full, so Tollgate dropped lines. The `dropped` field has the number of lines since the last warning. |
 | `spans not sent to the OTLP receiver. Tollgate drops spans until the receiver is available.` | An export of spans failed. Tollgate writes this line one time until an export works again. Then it writes `spans sent to the OTLP receiver again` at the `info` level. |
 | `spans not sent at shutdown` | At shutdown: Tollgate could not send the last spans in 5 seconds. |
 
