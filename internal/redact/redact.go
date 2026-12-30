@@ -36,17 +36,19 @@ const (
 
 type builtin struct {
 	name string
-	re   *regexp.Regexp
+	// find appends the start and end offsets of each match in s to dst and
+	// returns the new slice.
+	find func(s string, dst []int) []int
 	// check, if not nil, reports whether the match at loc in s is a real
 	// value.
 	check func(s string, loc []int) bool
 }
 
 var builtins = map[string]builtin{
-	KindCreditCard: {"CARD", regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`), func(s string, loc []int) bool { return luhn(s[loc[0]:loc[1]]) }},
-	KindEmail:      {"EMAIL", regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), nil},
-	KindIPv4:       {"IP", regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`), notDotted},
-	KindUSSSN:      {"SSN", regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`), nil},
+	KindCreditCard: {"CARD", findCreditCard, func(s string, loc []int) bool { return luhn(s[loc[0]:loc[1]]) }},
+	KindEmail:      {"EMAIL", findEmail, nil},
+	KindIPv4:       {"IP", findIPv4, notDotted},
+	KindUSSSN:      {"SSN", findUSSSN, nil},
 }
 
 // Kinds returns the names of the built-in kinds, in order.
@@ -95,8 +97,10 @@ type Pattern struct {
 }
 
 type detector struct {
-	name  string
+	name string
+	// re is set for a custom pattern. The built-in detectors use find.
 	re    *regexp.Regexp
+	find  func(s string, dst []int) []int
 	check func(s string, loc []int) bool
 }
 
@@ -114,7 +118,7 @@ func New(kinds []string, patterns []Pattern) (*Redactor, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q", k)
 		}
-		r.detectors = append(r.detectors, detector(b))
+		r.detectors = append(r.detectors, detector{name: b.name, find: b.find, check: b.check})
 	}
 	for _, p := range patterns {
 		if err := CheckPattern(p.Regex); err != nil {
@@ -174,17 +178,67 @@ func (r *Redactor) Mask(body []byte) ([]byte, *Mapping, error) {
 func (r *Redactor) maskText(s string, m *Mapping) (string, bool) {
 	changed := false
 	for _, d := range r.detectors {
-		locs := d.re.FindAllStringIndex(s, -1)
+		var locs []int
+		if d.re != nil {
+			for _, loc := range d.re.FindAllStringIndex(s, -1) {
+				locs = append(locs, loc[0], loc[1])
+			}
+		} else {
+			locs = d.find(s, nil)
+		}
 		if len(locs) == 0 {
 			continue
 		}
 		var b strings.Builder
 		pos := 0
-		for _, loc := range locs {
-			v := s[loc[0]:loc[1]]
-			if (d.check != nil && !d.check(s, loc)) || isPlaceholderText(s, loc) {
+		scan := 0
+		lastOpen := -1
+		closed := false
+		closeScan := 0
+		noClose := false
+		checkedOpen := -2
+		checkedClose := -2
+		checkedPlaceholder := false
+		for k := 0; k < len(locs); k += 2 {
+			loc := locs[k : k+2]
+			for scan < loc[0] {
+				switch s[scan] {
+				case '[':
+					lastOpen = scan
+					closed = false
+				case ']':
+					if lastOpen >= 0 {
+						closed = true
+					}
+				}
+				scan++
+			}
+			if d.check != nil && !d.check(s, loc) {
 				continue
 			}
+			placeholder := false
+			if lastOpen >= 0 && !closed && !noClose {
+				if closeScan < loc[1] {
+					closeScan = loc[1]
+				}
+				for closeScan < len(s) && s[closeScan] != ']' {
+					closeScan++
+				}
+				if closeScan >= len(s) {
+					noClose = true
+				} else {
+					if lastOpen != checkedOpen || closeScan != checkedClose {
+						checkedOpen = lastOpen
+						checkedClose = closeScan
+						checkedPlaceholder = isPlaceholderSpan(s, lastOpen, closeScan)
+					}
+					placeholder = checkedPlaceholder
+				}
+			}
+			if placeholder {
+				continue
+			}
+			v := s[loc[0]:loc[1]]
 			b.WriteString(s[pos:loc[0]])
 			b.WriteString(m.placeholder(d.name, v))
 			pos = loc[1]
@@ -198,19 +252,36 @@ func (r *Redactor) maskText(s string, m *Mapping) (string, bool) {
 	return s, changed
 }
 
-// isPlaceholderText reports whether the match at loc is inside a
-// placeholder that an earlier detector wrote, for example the digits of
-// "[EMAIL_12]".
-func isPlaceholderText(s string, loc []int) bool {
-	open := strings.LastIndexByte(s[:loc[0]], '[')
-	if open < 0 || strings.IndexByte(s[open:loc[0]], ']') >= 0 {
+// isPlaceholderSpan reports whether s[open:end+1] matches
+// ^\[[A-Z][A-Z0-9_]*_[0-9]+\]$.
+func isPlaceholderSpan(s string, open, end int) bool {
+	if end-open < 4 || s[open] != '[' || s[end] != ']' {
 		return false
 	}
-	end := strings.IndexByte(s[loc[1]:], ']')
-	return end >= 0 && placeholderRE.MatchString(s[open:loc[1]+end+1])
+	if s[open+1] < 'A' || s[open+1] > 'Z' {
+		return false
+	}
+	lastUnderscore := -1
+	for i := open + 2; i < end; i++ {
+		c := s[i]
+		switch {
+		case c == '_':
+			lastUnderscore = i
+		case c >= 'A' && c <= 'Z' || isDigit(c):
+		default:
+			return false
+		}
+	}
+	if lastUnderscore < 0 || lastUnderscore == end-1 {
+		return false
+	}
+	for i := lastUnderscore + 1; i < end; i++ {
+		if !isDigit(s[i]) {
+			return false
+		}
+	}
+	return true
 }
-
-var placeholderRE = regexp.MustCompile(`^\[[A-Z][A-Z0-9_]*_[0-9]+\]$`)
 
 // Restore returns s with each complete placeholder of m replaced by its
 // original value.
@@ -220,20 +291,26 @@ func (m *Mapping) Restore(s string) string {
 	}
 	var b strings.Builder
 	pos := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] != '[' {
-			continue
+	search := 0
+	for {
+		rel := strings.IndexByte(s[search:], '[')
+		if rel < 0 {
+			break
 		}
-		end := strings.IndexByte(s[i:], ']')
-		if end < 0 || end+1 > m.maxLen {
+		i := search + rel
+		end := strings.IndexByte(s[i:min(len(s), i+m.maxLen)], ']')
+		if end < 0 {
+			search = i + 1
 			continue
 		}
 		if v, ok := m.values[s[i:i+end+1]]; ok {
 			b.WriteString(s[pos:i])
 			b.WriteString(v)
 			pos = i + end + 1
-			i = pos - 1
+			search = pos
+			continue
 		}
+		search = i + 1
 	}
 	if pos == 0 {
 		return s
@@ -275,6 +352,7 @@ func (m *Mapping) UnmaskJSON(body []byte) []byte {
 func rewriteStrings(body []byte, f func(string) (string, bool)) ([]byte, error) {
 	dec := jsontext.NewDecoder(bytes.NewBuffer(body))
 	var out []byte
+	var text []byte
 	pos := 0
 	for {
 		switch dec.PeekKind() {
@@ -293,10 +371,12 @@ func rewriteStrings(body []byte, f func(string) (string, bool)) ([]byte, error) 
 			}
 			end := int(dec.InputOffset())
 			start := end - len(v)
-			text, err := jsontext.AppendUnquote(nil, v)
+			text, err = jsontext.AppendUnquote(text[:0], v)
 			if err != nil {
 				return nil, fmt.Errorf("read json string: %w", err)
 			}
+			// string(text) copies the text, because f can keep it in a
+			// map or in a substring of the result.
 			repl, changed := f(string(text))
 			if !changed {
 				continue
