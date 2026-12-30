@@ -138,7 +138,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 			err = cause
 		}
 		endAttempt(span, 0, err)
-		return s.failed(ctx, x, f, t, router.Result{Err: err, ClientGone: ctx.Err() != nil})
+		return s.failed(ctx, x, f, t, router.Result{Err: err, ClientGone: ctx.Err() != nil, Timeout: isTimeout(err, f.pre.Stream)})
 	}
 	defer resp.Body.Close()
 	x.upstreamID = upstreamRequestID(resp.Header)
@@ -234,7 +234,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	clientGone := ctx.Err() != nil || errors.Is(copyErr, relay.ErrClientWrite)
 	if copyErr != nil && !dst.started && !reported {
 		// For example a first-token timeout after the headers of a 200.
-		return s.failed(ctx, x, f, t, router.Result{Status: resp.StatusCode, Err: copyErr, ClientGone: clientGone})
+		return s.failed(ctx, x, f, t, router.Result{Status: resp.StatusCode, Err: copyErr, ClientGone: clientGone, Timeout: isTimeout(copyErr, f.pre.Stream)})
 	}
 	if !reported {
 		// A budget cutoff says nothing about the health of the target.
@@ -410,6 +410,15 @@ func skipped(f *flow) []string {
 		out = append(out, f.list.targets[sk.Index].name()+" ("+why+")")
 	}
 	return out
+}
+
+// isTimeout reports whether err is a timeout that shows that the target
+// does not answer. A connect timeout does. A first-token timeout does only
+// for a request that streams: for a non-stream request, first_token includes
+// the full time of the response.
+func isTimeout(err error, stream bool) bool {
+	return errors.Is(err, relay.ErrConnectTimeout) ||
+		(stream && errors.Is(err, relay.ErrFirstTokenTimeout))
 }
 
 // failReason is the short reason of a failed attempt for messages and logs.

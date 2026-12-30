@@ -44,23 +44,45 @@ Each process has its own budget. A restart clears it.
 ## Circuit breakers
 
 Each provider, model, and region has one breaker in each Tollgate process.
-A breaker opens when at least `breaker.min_requests` attempts have a failure ratio of at least `breaker.failure_ratio` in the recent minute.
-The defaults are 20 attempts and a ratio of `0.5`. The window uses the same buckets as the retry budget.
+A breaker opens in two cases.
 
-- A successful 2xx attempt counts as a success.
+1. The failure-ratio rule opens the breaker when at least `breaker.min_requests` attempts have a failure ratio of at least `breaker.failure_ratio` in the recent minute.
+2. The timeout rule opens the breaker when a route with more than one target has 2 timeout outcomes within 5 minutes, without a success between them.
+
+The defaults are 20 attempts and a ratio of `0.5`. The window uses the same buckets as the retry budget.
+`breaker.min_requests` applies only to the failure-ratio rule.
+
+- A successful 2xx attempt counts as a success. It resets the consecutive timeout count.
 - A 5xx, connection failure, upstream timeout, or malformed SSE counts as a failure.
-- A 429, other 4xx, client disconnect, or client write failure does not count.
-- A stream failure counts even after the first byte. It cannot cause a fallback.
+- A connect timeout counts as a failure and a timeout outcome for any request.
+- A first-token timeout counts as a failure and a timeout outcome only for a request that streams.
+- A first-token timeout of a non-stream request counts as a failure only. For a non-stream request, `first_token` includes the full time of the response.
+- A total timeout, a timeout after the first byte, or a status error counts as a failure only and keeps the failure-ratio rule.
+- A 429, other 4xx, client disconnect, or client write failure does not count. It does not reset the timeout count.
+- A status failure does not reset the timeout count.
+- A timeout counts for the timeout rule only when it comes no more than 5 minutes after the previous counted timeout.
 
 An open breaker refuses attempts for `breaker.open_for`, which defaults to `30s`.
 Then one request can test the target. Other requests skip it until the test ends.
 A successful test closes the breaker. A failed test opens it again.
+A failed test attempt keeps the timeout cause of the open breaker, also when it fails with a status error.
+A successful test clears the cause.
 A neutral result permits another test.
 Results from attempts that started before a state change cannot change the new state.
 
+If a route has one target, a breaker that opened because of timeouts does not refuse its attempts.
+Tollgate still sends the request to the target. A success closes the breaker.
+A breaker that the failure-ratio rule opens still refuses attempts on a route with one target, as before.
+
+Sticky routing keeps the requests of a session on the target that served the last successful response for `cache_ttl`.
+A fallback after a timeout can lose the prompt cache of the first target for that session.
+A session with sticky routing already waits only one time, when it switches to the fallback target.
+The timeout rule gives a gain for new sessions, for routes without sticky routing, and for sessions that lose their target.
+New sessions use the fallback target during `open_for` and keep the prompt cache there.
+
 If all targets are blocked, Tollgate sends a fast 502 with the target names and a `retry-after` header.
 It sends no request upstream.
-Breakers and cooldowns stay in process memory, including with a Redis limit store ([ADR 0023](adr/0023-breakers.md)).
+Breakers and cooldowns stay in process memory, including with a Redis limit store ([ADR 0023](adr/0023-breakers.md), [ADR 0043](adr/0043-timeout-breakers.md)).
 
 ## Budgets and timeouts
 

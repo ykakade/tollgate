@@ -181,10 +181,11 @@ See [reliability](reliability.md#retry-budget) for the shared budget within one 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `failure_ratio` | number | `0.5` | The ratio of failed attempts that opens a breaker. Use more than 0 and at most 1. |
-| `min_requests` | number | `20` | The minimum number of attempts in the recent minute before a breaker can open. Use 1 to 1000000. |
+| `min_requests` | number | `20` | The minimum number of attempts in the recent minute before the failure-ratio rule can open a breaker. Use 1 to 1000000. The timeout rule does not use this value. |
 | `open_for` | duration | `30s` | The time an open breaker refuses requests before one test attempt. |
 
-Breakers and 429 cooldowns are local to each process. See [reliability](reliability.md#circuit-breakers).
+A breaker also opens after 2 consecutive timeouts within 5 minutes on a route with more than one target. A connect timeout counts for any request. A first-token timeout counts only for a request that streams. See [reliability](reliability.md#circuit-breakers).
+Breakers and 429 cooldowns are local to each process.
 
 ## telemetry
 

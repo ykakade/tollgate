@@ -46,6 +46,10 @@ const (
 	Neutral Outcome = iota
 	Success
 	Failure
+	// Timeout: the attempt failed with a connect timeout, or with a
+	// first-token timeout on a request that streams. It counts as a
+	// failure, and consecutive timeouts can open a breaker (ADR 0043).
+	Timeout
 )
 
 // Result describes one attempt for Classify.
@@ -59,6 +63,9 @@ type Result struct {
 	// ClientGone is true if the attempt stopped because of the client: a
 	// disconnect or a failed write to the client.
 	ClientGone bool
+	// Timeout is true if Err is a connect timeout, or a first-token
+	// timeout for a request that streams.
+	Timeout bool
 }
 
 // StatusOverloaded is the status of the Anthropic API when it is
@@ -78,6 +85,9 @@ func Classify(r Result) (Action, Outcome) {
 	case r.Err != nil:
 		// Connect and first-token timeouts, refused connections and
 		// resets before the first byte.
+		if r.Timeout {
+			return NextTarget, Timeout
+		}
 		return NextTarget, Failure
 	}
 	switch s := r.Status; {
@@ -113,7 +123,8 @@ type Settings struct {
 	// window failed.
 	FailureRatio float64
 	// MinRequests is the smallest number of attempts in the window that
-	// can open a breaker.
+	// can open a breaker with the failure ratio. The timeout rule of
+	// ADR 0043 does not use this value.
 	MinRequests int
 	// OpenFor is the time that an open breaker refuses attempts.
 	OpenFor time.Duration
@@ -159,8 +170,9 @@ func (r *Router) breaker(k Key) *breaker {
 // Ticket is the permission for one attempt. Give it to Report when the
 // attempt ends.
 type Ticket struct {
-	b   *breaker
-	gen uint64
+	b      *breaker
+	gen    uint64
+	bypass bool
 }
 
 // Blocked tells why Allow refused an attempt.
@@ -183,12 +195,22 @@ const (
 // open and its open time ended, Allow makes it half-open and gives this
 // caller its one test attempt. A caller that gets a ticket must call Report.
 func (r *Router) Allow(k Key) (Ticket, Blocked) {
+	return r.allow(k, true)
+}
+
+// allow is Allow with fallback set to false for a route with no other
+// target. A breaker that opened because of timeouts does not refuse an
+// attempt when there is no fallback target (ADR 0043).
+func (r *Router) allow(k Key, fallback bool) (Ticket, Blocked) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.s.Now()
 	b := r.breaker(k)
 	if now.Before(b.coolUntil) {
 		return Ticket{}, CoolingDown
+	}
+	if !fallback && b.timeoutOpen && (b.state == Open || b.state == HalfOpen) {
+		return Ticket{b: b, gen: b.gen, bypass: true}, NotBlocked
 	}
 	switch b.state {
 	case Open:
@@ -209,6 +231,13 @@ func (r *Router) Allow(k Key) (Ticket, Blocked) {
 // Report records the outcome of the attempt of t. An outcome of an attempt
 // that started before the last state change of the breaker has no effect.
 func (r *Router) Report(t Ticket, o Outcome) {
+	r.report(t, o, true)
+}
+
+// report is Report with fallback set to false for a route with no other
+// target. Only a timeout on a route with a fallback can open a breaker
+// before the minimum request count (ADR 0043).
+func (r *Router) report(t Ticket, o Outcome, fallback bool) {
 	if t.b == nil {
 		return
 	}
@@ -219,23 +248,43 @@ func (r *Router) Report(t Ticket, o Outcome) {
 		return
 	}
 	now := r.s.Now()
+	if t.bypass {
+		if o == Success {
+			b.timeouts = 0
+			r.setState(b, Closed, now)
+		}
+		return
+	}
 	switch b.state {
 	case HalfOpen:
 		b.probing = false
 		switch o {
 		case Success:
 			r.setState(b, Closed, now)
-		case Failure:
+		case Failure, Timeout:
 			r.setState(b, Open, now)
 		}
 	case Closed:
 		if o == Neutral {
 			return
 		}
-		b.window.add(now, 1, boolInt(o == Failure))
+		b.window.add(now, 1, boolInt(o == Failure || o == Timeout))
+		switch o {
+		case Success:
+			b.timeouts = 0
+		case Timeout:
+			if b.timeouts == 0 || now.Sub(b.lastTimeout) > timeoutSpan {
+				b.timeouts = 0
+			}
+			b.timeouts++
+			b.lastTimeout = now
+		}
 		total, failures := b.window.sum(now)
-		if total >= int64(r.s.MinRequests) && float64(failures) >= r.s.FailureRatio*float64(total) {
+		ratio := total >= int64(r.s.MinRequests) && float64(failures) >= r.s.FailureRatio*float64(total)
+		timeout := fallback && o == Timeout && b.timeouts >= timeoutOpenAfter
+		if ratio || timeout {
 			r.setState(b, Open, now)
+			b.timeoutOpen = timeout && !ratio
 		}
 	}
 }
@@ -304,6 +353,9 @@ func (r *Router) setState(b *breaker, to State, now time.Time) {
 		b.openUntil = now.Add(r.s.OpenFor)
 	case Closed:
 		b.window = counter{}
+		b.timeouts = 0
+		b.lastTimeout = time.Time{}
+		b.timeoutOpen = false
 	}
 	if r.s.OnChange != nil && from != to {
 		r.s.OnChange(b.key, from, to)

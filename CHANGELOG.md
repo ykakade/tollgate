@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- A circuit breaker now opens after 2 consecutive timeouts within 5 minutes on a route with more than one target. A connect timeout counts for any request, and a first-token timeout counts only for a request that streams; before, each new session waited for the full timeout at low traffic. A route with one target, status errors, non-stream timeouts, and total timeouts keep the old rule; see [reliability](docs/reliability.md#circuit-breakers) and [ADR 0043](docs/adr/0043-timeout-breakers.md).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

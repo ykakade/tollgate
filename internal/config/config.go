@@ -347,7 +347,8 @@ type Breaker struct {
 	// failed.
 	FailureRatio float64 `yaml:"failure_ratio"`
 	// MinRequests is the smallest number of recent attempts that can
-	// open a breaker.
+	// open a breaker with the failure ratio. The timeout rule in ADR
+	// 0043 does not use this value.
 	MinRequests int `yaml:"min_requests"`
 	// OpenFor is the time that an open breaker refuses attempts.
 	OpenFor Duration `yaml:"open_for"`
