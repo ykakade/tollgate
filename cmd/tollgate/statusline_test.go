@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -259,5 +261,50 @@ func TestUSD(t *testing.T) {
 		if got := usd(tt.micro); got != tt.want {
 			t.Errorf("usd(%d) = %q, want %q", tt.micro, got, tt.want)
 		}
+	}
+}
+
+func TestAdminHTTPClientCompression(t *testing.T) {
+	var encodings []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		encodings = append(encodings, r.Header.Get("Accept-Encoding"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	client := adminHTTPClient(srv.URL)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(encodings) != 1 || encodings[0] != "" {
+		t.Fatalf("loopback Accept-Encoding = %q, want empty", encodings)
+	}
+
+	client = adminHTTPClient("http://example.com")
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("adminHTTPClient transport is not *http.Transport")
+	}
+	transport.Proxy = nil
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(encodings) != 2 || encodings[1] != "gzip" {
+		t.Fatalf("non-loopback Accept-Encoding = %q, want gzip", encodings)
 	}
 }

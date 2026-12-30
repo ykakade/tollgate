@@ -110,6 +110,7 @@ func Handler(opts Options) http.Handler {
 func writeError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept-Encoding")
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, "{\"error\":%q}\n", msg) //nolint:gosec // The body is JSON with a quoted message, not HTML.
 }
