@@ -32,6 +32,7 @@ type Plan struct {
 	cur      int
 	attempts int
 	retried  bool // The current target had its one RetrySame.
+	fallback bool // The route has another target.
 	ticket   Ticket
 	skipped  []Skip
 }
@@ -52,7 +53,7 @@ func (r *Router) PlanFrom(keys []Key, maxAttempts, first int) *Plan {
 			order = append(order, i)
 		}
 	}
-	return &Plan{r: r, keys: keys, max: maxAttempts, order: order, cur: -1}
+	return &Plan{r: r, keys: keys, max: maxAttempts, order: order, cur: -1, fallback: len(keys) > 1}
 }
 
 // First returns the index of the target of the first attempt. It returns
@@ -79,7 +80,7 @@ func (p *Plan) Next(a Action) (int, Stop, bool) {
 	for pos := start; pos < len(p.order); pos++ {
 		i := p.order[pos]
 		same := pos == p.cur
-		t, why := p.r.Allow(p.keys[i])
+		t, why := p.r.allow(p.keys[i], p.fallback)
 		if why != NotBlocked {
 			if !same {
 				p.skipped = append(p.skipped, Skip{Index: i, Reason: why})
@@ -87,7 +88,7 @@ func (p *Plan) Next(a Action) (int, Stop, bool) {
 			continue
 		}
 		if !p.r.tryRetry() {
-			p.r.Report(t, Neutral)
+			p.r.report(t, Neutral, p.fallback)
 			return 0, BudgetExhausted, false
 		}
 		p.use(pos, t)
@@ -100,7 +101,7 @@ func (p *Plan) Next(a Action) (int, Stop, bool) {
 func (p *Plan) find(start int) (int, bool) {
 	for pos := start; pos < len(p.order); pos++ {
 		i := p.order[pos]
-		t, why := p.r.Allow(p.keys[i])
+		t, why := p.r.allow(p.keys[i], p.fallback)
 		if why != NotBlocked {
 			p.skipped = append(p.skipped, Skip{Index: i, Reason: why})
 			continue
@@ -120,7 +121,7 @@ func (p *Plan) use(pos int, t Ticket) {
 // Report records the outcome of the current attempt for its breaker. Call
 // it one time for each attempt.
 func (p *Plan) Report(o Outcome) {
-	p.r.Report(p.ticket, o)
+	p.r.report(p.ticket, o, p.fallback)
 	p.ticket = Ticket{}
 }
 

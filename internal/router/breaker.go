@@ -35,12 +35,27 @@ type breaker struct {
 	state State
 	// gen changes at each state change, so that Report can ignore the
 	// outcome of an attempt from an earlier state.
-	gen       uint64
-	window    counter // Attempts and failures while closed.
-	openUntil time.Time
-	probing   bool
-	coolUntil time.Time
+	gen    uint64
+	window counter // Attempts and failures while closed.
+	// timeouts counts consecutive timeouts while closed. A success
+	// resets it.
+	timeouts    int
+	lastTimeout time.Time
+	// timeoutOpen is true when the breaker opened because of consecutive
+	// timeouts rather than the failure ratio.
+	timeoutOpen bool
+	openUntil   time.Time
+	probing     bool
+	coolUntil   time.Time
 }
+
+// timeoutOpenAfter is the number of consecutive timeouts that opens a
+// breaker when the route has another target (ADR 0043).
+const timeoutOpenAfter = 2
+
+// timeoutSpan is the longest time between two consecutive timeouts that
+// the timeout rule counts (ADR 0043).
+const timeoutSpan = 5 * time.Minute
 
 // Window is the time that a breaker and the retry budget look back.
 const Window = time.Minute
