@@ -20,6 +20,8 @@ import (
 	"net/http/pprof"
 	"strings"
 	"time"
+
+	"github.com/ykakade/tollgate/internal/newconns"
 )
 
 // Server settings.
@@ -114,14 +116,17 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	_, _ = fmt.Fprintf(w, "{\"error\":%q}\n", msg) //nolint:gosec // The body is JSON with a quoted message, not HTML.
 }
 
-// Serve serves h on ln until ctx ends. Then it closes the listener, waits
-// up to 5 seconds for open requests, and returns.
+// Serve serves h on ln until ctx ends. Then it closes connections that
+// have not sent a request, closes the listener, waits up to 5 seconds for
+// open requests, and returns.
 func Serve(ctx context.Context, ln net.Listener, h http.Handler, logger *slog.Logger) error {
+	newConns := &newconns.Tracker{}
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		ConnState:         newConns.State,
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -133,6 +138,7 @@ func Serve(ctx context.Context, ln net.Listener, h http.Handler, logger *slog.Lo
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
+	newConns.CloseNew()
 	if err := srv.Shutdown(sctx); err != nil {
 		_ = srv.Close()
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -103,6 +104,80 @@ func TestServe(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Serve did not return")
+	}
+}
+
+// readNotifyListener sends on read when the server first reads from a
+// connection.
+type readNotifyListener struct {
+	net.Listener
+	read chan struct{}
+}
+
+func (l *readNotifyListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &readNotifyConn{Conn: c, read: l.read}, nil
+}
+
+type readNotifyConn struct {
+	net.Conn
+	once sync.Once
+	read chan struct{}
+}
+
+func (c *readNotifyConn) Read(p []byte) (int, error) {
+	c.once.Do(func() { c.read <- struct{}{} })
+	return c.Conn.Read(p)
+}
+
+func TestServeClosesSilentConnection(t *testing.T) {
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &readNotifyListener{Listener: ln, read: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	finished := make(chan struct{})
+	go func() {
+		done <- Serve(ctx, l, Handler(Options{Metrics: metrics}), slog.New(slog.DiscardHandler))
+		close(finished)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-finished:
+		case <-time.After(6 * time.Second):
+			t.Error("Serve did not return after the test")
+		}
+	})
+
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	select {
+	case <-l.read:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the server did not read from the connection")
+	}
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Serve = %v", err)
+		}
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("Serve took %v after the stop, want less than 3 s", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not return in 3 s")
 	}
 }
 

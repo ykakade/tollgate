@@ -22,6 +22,7 @@ import (
 	"github.com/ykakade/tollgate/internal/auth"
 	"github.com/ykakade/tollgate/internal/config"
 	"github.com/ykakade/tollgate/internal/limiter"
+	"github.com/ykakade/tollgate/internal/newconns"
 	"github.com/ykakade/tollgate/internal/preflight"
 	"github.com/ykakade/tollgate/internal/pricing"
 	"github.com/ykakade/tollgate/internal/provider"
@@ -442,11 +443,13 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 // Serve accepts connections on ln until ctx ends. Then it drains (ADR
 // 0013): /readyz fails, new requests get 503, and open requests can
 // continue for the drain timeout. When the drain timeout ends, or when
-// force is closed, Serve cancels the open requests. Serve returns when all
-// handlers returned.
+// force is closed, Serve cancels the open requests. When the drain ends,
+// Serve closes connections that have not sent a request. Serve returns when
+// all handlers returned.
 func (s *Server) Serve(ctx context.Context, ln net.Listener, force <-chan struct{}) error {
 	reqCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRequests()
+	newConns := &newconns.Tracker{}
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -454,6 +457,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, force <-chan struct
 		MaxHeaderBytes:    maxHeaderBytes,
 		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
+		ConnState:         newConns.State,
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -482,6 +486,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, force <-chan struct
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
+	newConns.CloseNew()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		_ = srv.Close()
 		_ = s.closeAlerts(shutdownCtx)
