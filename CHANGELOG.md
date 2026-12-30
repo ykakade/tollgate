@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The admin usage index reads events without a copy and without a long write lock. The index is a deque of blocks of 256 immutable events, and a query takes the lock only to copy the block pointers, the head offset and the size. Usage, session and key endpoints copy no events, and a session timeline copies at most 500 events. A request that emits a usage event does not wait for a dashboard scan, and a query skips blocks outside its time range. See ADR 0032.
+- `tollgate report` reads the usage file in one pass and adds each event to its group and to the total. It does not keep the events. The memory grows with the number of groups and with two `int64` values for each event with a TTFT value, for exact percentiles.
 
 ## [0.2.0] - 2026-12-04
 

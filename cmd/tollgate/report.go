@@ -51,29 +51,24 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		}
 		*file = cfg.Usage.Path
 	}
-	var events []usage.Event
+	groupAcc, groupErr := usage.NewAccumulator(*groupBy)
+	totalAcc, _ := usage.NewAccumulator(usage.ByNone)
 	_, bad, err := usage.ReadEvents(*file, func(e *usage.Event) {
-		if f.Match(e) {
-			events = append(events, *e)
+		if groupErr == nil && f.Match(e) {
+			groupAcc.Add(e)
+			totalAcc.Add(e)
 		}
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "Tollgate cannot read the usage file %s: %v\n", *file, err)
 		return exitError
 	}
-	seq := func(yield func(*usage.Event) bool) {
-		for i := range events {
-			if !yield(&events[i]) {
-				return
-			}
-		}
-	}
-	groups, err := usage.Summarize(seq, *groupBy)
-	if err != nil {
+	if groupErr != nil {
 		fmt.Fprintf(stderr, "The group %q is not known. Use %s.\n", *groupBy, strings.Join(usage.GroupByValues, ", "))
 		return exitUsage
 	}
-	total, _ := usage.Summarize(seq, usage.ByNone)
+	groups := groupAcc.Finish()
+	total := totalAcc.Finish()
 	if *format == "json" {
 		out := struct {
 			GroupBy string        `json:"group_by"`
@@ -90,7 +85,7 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout)
 		return exitOK
 	}
-	if len(events) == 0 {
+	if len(groups) == 0 {
 		fmt.Fprintf(stdout, "The usage file %s has no requests that match.\n", *file)
 		return exitOK
 	}

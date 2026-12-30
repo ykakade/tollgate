@@ -268,58 +268,86 @@ func groupLabel(k groupKey, groupBy string) string {
 	return ""
 }
 
-// Summarize returns the totals of events for each key of groupBy, one of
-// GroupByValues. Groups by time are in time order. Other groups are in
-// order of cost, the largest first.
-func Summarize(events iter.Seq[*Event], groupBy string) ([]Group, error) {
+// Accumulator collects the totals of events for each key of groupBy, one
+// of GroupByValues. Use NewAccumulator to make one, Add for each event,
+// and Finish to get the groups. It does not keep the event pointers.
+type Accumulator struct {
+	groupBy string
+	byKey   map[groupKey]*Group
+	out     []*Group
+}
+
+// NewAccumulator returns an accumulator for groupBy, one of
+// GroupByValues.
+func NewAccumulator(groupBy string) (*Accumulator, error) {
 	if !slices.Contains(GroupByValues, groupBy) {
 		return nil, fmt.Errorf("unknown group %q", groupBy)
 	}
-	byKey := make(map[groupKey]*Group)
-	var out []*Group
-	if events != nil {
-		for e := range events {
-			var k groupKey
-			switch groupBy {
-			case ByTenant:
-				k.a = e.TenantID
-			case ByKey:
-				k.a, k.b = e.TenantID, e.KeyID
-			case BySession:
-				k.a, k.b = e.TenantID, e.SessionID
-			case ByRoute:
-				k.a = e.RouteModel
-			case ByProvider:
-				if e.Provider != "" {
-					k.a, k.b = e.Provider, e.ProviderModel
-				}
-			case ByHour:
-				k.ts = e.TS.UTC().Truncate(time.Hour).Unix()
-			case ByDay:
-				k.ts = e.TS.UTC().Truncate(24 * time.Hour).Unix()
-			}
-			g := byKey[k]
-			if g == nil {
-				g = &Group{Key: groupLabel(k, groupBy)}
-				byKey[k] = g
-				out = append(out, g)
-			}
-			g.add(e)
+	return &Accumulator{groupBy: groupBy, byKey: make(map[groupKey]*Group)}, nil
+}
+
+// Add adds the totals of e to its group.
+func (a *Accumulator) Add(e *Event) {
+	var k groupKey
+	switch a.groupBy {
+	case ByTenant:
+		k.a = e.TenantID
+	case ByKey:
+		k.a, k.b = e.TenantID, e.KeyID
+	case BySession:
+		k.a, k.b = e.TenantID, e.SessionID
+	case ByRoute:
+		k.a = e.RouteModel
+	case ByProvider:
+		if e.Provider != "" {
+			k.a, k.b = e.Provider, e.ProviderModel
 		}
+	case ByHour:
+		k.ts = e.TS.UTC().Truncate(time.Hour).Unix()
+	case ByDay:
+		k.ts = e.TS.UTC().Truncate(24 * time.Hour).Unix()
 	}
-	result := make([]Group, len(out))
-	for i, g := range out {
+	g := a.byKey[k]
+	if g == nil {
+		g = &Group{Key: groupLabel(k, a.groupBy)}
+		a.byKey[k] = g
+		a.out = append(a.out, g)
+	}
+	g.add(e)
+}
+
+// Finish returns the groups. Groups by time are in time order. Other
+// groups are in order of cost, the largest first.
+func (a *Accumulator) Finish() []Group {
+	result := make([]Group, len(a.out))
+	for i, g := range a.out {
 		g.finish()
 		result[i] = *g
 	}
-	if groupBy == ByHour || groupBy == ByDay {
+	if a.groupBy == ByHour || a.groupBy == ByDay {
 		slices.SortFunc(result, func(a, b Group) int { return cmp.Compare(a.Key, b.Key) })
 	} else {
 		slices.SortStableFunc(result, func(a, b Group) int {
 			return cmp.Or(cmp.Compare(b.CostMicroUSD, a.CostMicroUSD), cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Key, b.Key))
 		})
 	}
-	return result, nil
+	return result
+}
+
+// Summarize returns the totals of events for each key of groupBy, one of
+// GroupByValues. Groups by time are in time order. Other groups are in
+// order of cost, the largest first.
+func Summarize(events iter.Seq[*Event], groupBy string) ([]Group, error) {
+	a, err := NewAccumulator(groupBy)
+	if err != nil {
+		return nil, err
+	}
+	if events != nil {
+		for e := range events {
+			a.Add(e)
+		}
+	}
+	return a.Finish(), nil
 }
 
 // Session is the summary of one session.
