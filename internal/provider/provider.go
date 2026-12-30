@@ -132,12 +132,11 @@ func (a *HTTPAdapter) Send(ctx context.Context, r *Request) (*http.Response, err
 // connections and uses HTTP/2 when the provider supports it. It has no dial
 // or header timeouts: the relay applies the timeouts of each route (ADR
 // 0016). Compression is off, so the relay can read the bytes that it sends.
+// TCP keepalive probes find a dead connection.
 func NewTransport() *http.Transport {
 	return &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		Proxy:                  http.ProxyFromEnvironment,
+		DialContext:            newDialer().DialContext,
 		ForceAttemptHTTP2:      true,
 		MaxIdleConns:           100,
 		MaxIdleConnsPerHost:    100,
@@ -145,6 +144,24 @@ func NewTransport() *http.Transport {
 		ExpectContinueTimeout:  1 * time.Second,
 		DisableCompression:     true,
 		MaxResponseHeaderBytes: 1 << 20,
+	}
+}
+
+// newDialer returns the dialer of an upstream connection. The keepalive
+// probes start after 10 s without traffic and go every 2 s. On platforms
+// without TCP_USER_TIMEOUT, the seventh probe closes a dead connection at
+// 24 s. On Linux, TCP_USER_TIMEOUT is 28 s: a retransmission after a 20 s
+// network stop arrives before the timeout, and the timeout stays below the
+// 30 s default first_token timeout.
+func newDialer() *net.Dialer {
+	return &net.Dialer{
+		KeepAliveConfig: net.KeepAliveConfig{
+			Enable:   true,
+			Idle:     10 * time.Second,
+			Interval: 2 * time.Second,
+			Count:    7,
+		},
+		Control: controlSocket,
 	}
 }
 

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Tollgate now uses TCP keepalive probes and, on Linux, `TCP_USER_TIMEOUT` of 28 s, so a dead provider connection closes before the default `first_token` timeout of 30 s while a slow upload that receives acknowledgements stays open. Later requests use a new connection.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

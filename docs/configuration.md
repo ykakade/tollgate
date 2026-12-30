@@ -167,6 +167,8 @@ An `openai` route serves `/v1/chat/completions` and `/v1/responses`. Each target
 | `idle` | duration | `60s` | The longest time between two parts of the response body. It is also the longest time to write one part to the client. |
 | `total` | duration | `15m` | The longest time for one upstream attempt. Each retry starts new timers. |
 
+Provider connections use TCP keepalive. The first probe goes after 10 s with no traffic, and the next probes go every 2 s. On Linux, Tollgate also sets `TCP_USER_TIMEOUT` to 28 s. A dead idle connection closes in 28 s on Linux and in 24 s on other platforms. Both are below the default `first_token` timeout of 30 s. A slow upload that receives acknowledgements stays open.
+
 ## retry
 
 | Field | Type | Default | Description |

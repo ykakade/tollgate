@@ -27,6 +27,8 @@ The `idle` timeout is also the write deadline for each chunk that Tollgate sends
 When a timeout occurs, Tollgate closes the upstream connection.
 Before the first byte, the client gets status 502 with the name of the timeout. After the first byte, the client gets an error event in the stream (ADR 0007).
 
+Provider connections use TCP keepalive. The first probe goes after 10 s with no traffic, and the next probes go every 2 s. On Linux, Tollgate also sets `TCP_USER_TIMEOUT` to 28 s. A dead idle connection closes in 28 s on Linux and in 24 s on other platforms. Both are below the default `first_token` timeout of 30 s. A slow upload that receives acknowledgements stays open.
+
 ## Alternatives
 
 1. Stop the `first_token` timeout at the response headers. Anthropic sends the headers of a stream before the first token, so this does not find a provider that stops after the headers.
