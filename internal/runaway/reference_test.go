@@ -3,68 +3,13 @@ package runaway
 import (
 	"bytes"
 	"encoding/json/v2"
-	"regexp"
 	"slices"
-	"strconv"
-	"testing"
 
 	"github.com/ykakade/tollgate/internal/config"
 )
 
-// The reference implementations in this file are the original regexp
-// implementations of Failed, maskVolatile, Scan and ScanResponses. The
-// differential tests compare the optimized functions with them.
-
-const refExitCodePattern = `(?i)\b(?:exit(?:ed)?(?:[ _-]?(?:code|status)| with (?:code|status))|return[ _-]?code)"?\s*[:=]?\s*(-?\d+)`
-
-const refErrorTextPattern = `(?im)^\s*(?:\S+:\d+(?::\d+)?:\s*)?(?:fatal error|error|fatal|panic)(?:\[[^\]\n]*\])?:` +
-	`|\berror TS\d+` +
-	`|(?m)^\s*(?:[\w$]+\.)*[\w$]*(?:Error|Exception)\b:` +
-	`|Traceback \(most recent call last\)` +
-	`|(?m)^(?:--- )?FAIL\b|(?m)^\s*FAILED\b` +
-	`|\*\*\* \[[^\]\n]*\] Error \d+` +
-	`|npm ERR!|command not found|No such file or directory|Permission denied` +
-	`|"error"\s*:\s*(?:"[^"]|\{\s*"|\[\s*[^\]\s])|"is_error"\s*:\s*true|"(?:success|ok)"\s*:\s*false`
-
-var (
-	refExitCode  = regexp.MustCompile(refExitCodePattern)
-	refErrorText = regexp.MustCompile(refErrorTextPattern)
-)
-
-func failedRef(text []byte) bool {
-	for _, part := range scanParts(text) {
-		if m := refExitCode.FindSubmatch(part); m != nil {
-			n, err := strconv.Atoi(string(m[1]))
-			return err != nil || n != 0
-		}
-	}
-	for _, part := range scanParts(text) {
-		if refErrorText.Match(part) {
-			return true
-		}
-	}
-	return false
-}
-
-var refVolatile = []struct {
-	re   *regexp.Regexp
-	with []byte
-}{
-	{regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?`), []byte("<time>")},
-	{regexp.MustCompile(`\b\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?\b`), []byte("<time>")},
-	{regexp.MustCompile(`\b(?:\d+(?:\.\d+)?(?:ns|µs|us|ms|s|m|h))+\b`), []byte("<dur>")},
-	{regexp.MustCompile(`(?i)\b\d+(?:\.\d+)? ?(?:milliseconds?|seconds?|secs?|minutes?|mins?|hours?)\b`), []byte("<dur>")},
-	{regexp.MustCompile(`("(?:duration|elapsed|wall_time|took)[a-z_]*"\s*:\s*)\d+(?:\.\d+)?`), []byte("${1}0")},
-	{regexp.MustCompile(`\b0x[0-9a-fA-F]+\b`), []byte("0x0")},
-	{regexp.MustCompile(`(?i)\b(pid[ :=#]*)\d+`), []byte("${1}0")},
-}
-
-func maskVolatileRef(b []byte) []byte {
-	for _, v := range refVolatile {
-		b = v.re.ReplaceAll(b, v.with)
-	}
-	return b
-}
+// The reference implementations in this file are the original Scan and
+// ScanResponses. The differential test compares the lazy scan with them.
 
 type refResult struct {
 	text   []byte
@@ -72,7 +17,7 @@ type refResult struct {
 }
 
 func openaiResultRef(raw []byte) refResult {
-	return refResult{text: maskVolatileRef(raw), failed: failedRef(raw)}
+	return refResult{text: maskVolatile(raw), failed: Failed(raw)}
 }
 
 func anthropicMessageRef(raw []byte, results map[string]refResult) ([]use, messageKind) {
@@ -273,30 +218,4 @@ func scanResponsesRef(items Messages, window int) (Finding, bool) {
 	}
 	best.Turns, best.Position = len(turns), latest
 	return best, true
-}
-
-func TestMaskVolatileCaseSensitive(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		in   string
-	}{
-		{"JSON duration", `{"duration": 5}`},
-		{"JSON Duration", `"Duration": 5`},
-		{"JSON DURATION_MS", `"DURATION_MS": 5`},
-		{"JSON duration_Ms", `"duration_Ms": 5`},
-		{"JSON Kelvin sign", "\"too\u212a\": 5"},
-		{"JSON long s", "\"wall_time\u017f\": 5"},
-		{"hex uppercase X", `0X1F`},
-		{"compact uppercase MS", `5MS`},
-		{"compact uppercase H", `5H`},
-		{"date lowercase t and z", `2026-11-29t15:04:05z`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := string(maskVolatile([]byte(tc.in)))
-			want := string(maskVolatileRef([]byte(tc.in)))
-			if got != want {
-				t.Errorf("maskVolatile(%q) = %q, reference = %q", tc.in, got, want)
-			}
-		})
-	}
 }

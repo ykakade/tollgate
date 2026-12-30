@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Runaway agent detection is faster. It judges the tool results of the latest tool turn first, and reads an older result only when its tool name and input match that turn. It finds the candidate positions of the `Failed` patterns before it runs them, and it masks volatile values in one forward scan for each rule. The answers and the masking output are identical. See [agent features](docs/agent-features.md#runaway-agent-detection).
+- Runaway agent detection reads only the tool results that it needs. It judges the tool results of the latest tool turn first, and reads an older result only when its tool name and input match that turn. The answers are identical. See [agent features](docs/agent-features.md#runaway-agent-detection).
 
 ## [0.2.0] - 2026-12-04
 
