@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- An open stream kept the request body in memory until the response ended. Tollgate now releases the client body, the prepared provider bodies and the transport references when the first response byte goes to the client. With 200 open streams of 1 MiB, the heap in use after garbage collection decreased from 420 MiB to 16 MiB. RSS decreased from 481 MiB to 41 MiB. A retry or fallback before the first response byte still sends the full body. See [memory and open streams](docs/operations.md#memory-and-open-streams).
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

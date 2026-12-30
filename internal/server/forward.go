@@ -70,6 +70,14 @@ func (f *flow) inputEstimate(n int) provider.Usage {
 	return budget.Estimate{InputTokens: f.pre.EstimateInputTokens(n)}.Split(f.cacheRatio)
 }
 
+// release drops the references of the flow to the request bodies. It keeps
+// the fields that the steps after the response starts need.
+func (f *flow) release() {
+	f.bodies = nil
+	f.clientBody = nil
+	f.pre.ReleaseBody()
+}
+
 func (f *flow) body(i int) ([]byte, error) {
 	if f.bodies[i] == nil {
 		// The Responses API always sends the usage in its last event, and
@@ -116,6 +124,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 		x.fail(http.StatusBadRequest, decodeMessage(err), 0)
 		return 0, false
 	}
+	bodyLen := len(body)
 	x.served, x.provider, x.providerModel, x.attempts = i, t.Provider, t.Model, f.plan.Attempts()
 
 	actx, span := s.startAttempt(ctx, x, f, t)
@@ -125,14 +134,16 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 	if x.attempts == 1 {
 		x.overhead = time.Since(x.start) - x.readTime
 	}
-	resp, err := t.adapter.Send(a.Context(), &provider.Request{ //nolint:contextcheck // The attempt context derives from ctx.
+	req := &provider.Request{
 		Path:     f.ep.path,
 		RawQuery: x.r.URL.RawQuery,
 		Header:   x.r.Header,
 		Body:     body,
 		Model:    t.Model,
 		Stream:   f.pre.Stream,
-	})
+	}
+	resp, err := t.adapter.Send(a.Context(), req) //nolint:contextcheck // The attempt context derives from ctx.
+	req.Body = nil
 	if err != nil {
 		if cause := a.Err(); cause != nil {
 			err = cause
@@ -182,7 +193,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 			rm.TrackOutput()
 			if f.cut != nil && i < len(f.prices) {
 				if price := f.prices[i]; price != nil {
-					meter = &cutoffMeter{runningMeter: rm, price: price, input: f.inputEstimate(len(body)), room: f.cut.room}
+					meter = &cutoffMeter{runningMeter: rm, price: price, input: f.inputEstimate(bodyLen), room: f.cut.room}
 				}
 			}
 		}
@@ -194,6 +205,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 		x:              x,
 		header:         resp.Header,
 		status:         resp.StatusCode,
+		release:        f.release,
 	}
 	if f.cacheKey != nil && ok2xx {
 		dst.capture = &captureWriter{limit: s.cache.MaxEntry()}
@@ -279,7 +291,7 @@ func (s *Server) try(ctx context.Context, x *exchange, f *flow, i int) (int, boo
 			x.usage, x.usageKnown, x.estimated = cm.usage(), true, true
 		}
 		if !x.usageKnown {
-			x.usage = f.inputEstimate(len(body))
+			x.usage = f.inputEstimate(bodyLen)
 			x.usage.OutputTokens = x.outputSeen
 			x.usageKnown, x.estimated = true, true
 		}

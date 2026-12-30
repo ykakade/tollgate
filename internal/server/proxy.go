@@ -404,14 +404,18 @@ func (s *Server) serveProxy(ctx context.Context, x *exchange, ep endpoint) {
 	if f.rt.cacheTTL > 0 && ep.metered {
 		x.cache = "miss"
 		key := respcache.NewKey(x.identity.TenantID, ep.format(), f.rt.model, x.r.Header, f.clientBody)
+		f.clientBody = nil
 		_, span := s.tracer.Start(ctx, "cache")
 		e, ok := s.cache.Get(key, s.now())
 		span.End()
 		if ok {
+			f.release()
 			s.serveCached(x, e)
 			return
 		}
 		f.cacheKey = &key
+	} else {
+		f.clientBody = nil
 	}
 	s.forward(ctx, x, f)
 }
@@ -525,11 +529,17 @@ type responseStartWriter struct {
 	// capture, if not nil, keeps a copy of the body for the response
 	// cache.
 	capture *captureWriter
+	// release, if not nil, drops the references to the request body when
+	// the response starts.
+	release func()
 }
 
 func (w *responseStartWriter) commit() {
 	if !w.started {
 		w.started = true
+		if w.release != nil {
+			w.release()
+		}
 		h := w.Header()
 		provider.CopyResponseHeader(h, w.header)
 		// Allocate the singleton values together. Cap each slice so

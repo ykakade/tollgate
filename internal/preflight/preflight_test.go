@@ -4,8 +4,10 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 )
 
 func TestDecode(t *testing.T) {
@@ -415,4 +417,34 @@ func TestPrefixHashResponses(t *testing.T) {
 			t.Errorf("PrefixHash(%s) = %q, want empty", none, got)
 		}
 	}
+}
+
+func TestReleaseBody(t *testing.T) {
+	body := []byte(`{"model":"m","stream":true,"max_tokens":7,"system":"` + strings.Repeat("x", 64<<10) + `"}`)
+	size := len(body)
+	r, err := Decode(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := weak.Make(&body[0])
+	body = nil
+	if r.Model != "m" || !r.Stream || r.MaxTokens != 7 {
+		t.Fatalf("fields = %q %v %d", r.Model, r.Stream, r.MaxTokens)
+	}
+	want := r.EstimateInputTokens(size)
+	r.ReleaseBody()
+	for range 5 {
+		runtime.GC()
+		if p.Value() == nil {
+			break
+		}
+		runtime.Gosched()
+	}
+	if p.Value() != nil {
+		t.Fatal("ReleaseBody kept the request body")
+	}
+	if r.Model != "m" || !r.Stream || r.MaxTokens != 7 || r.EstimateInputTokens(size) != want {
+		t.Fatal("ReleaseBody changed the fields that later steps read")
+	}
+	runtime.KeepAlive(r)
 }
