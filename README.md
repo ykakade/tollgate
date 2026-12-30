@@ -282,7 +282,7 @@ Clients send the Tollgate key in `x-api-key` or as a bearer token. The test suit
 
 | Signal | Where | Guide |
 | --- | --- | --- |
-| Access logs | One JSON line on standard error for each request, with tokens, cost, timings, and the target. No prompt text. Tollgate writes each line directly while standard error accepts it. When the reader stops and the 4 MiB log buffer is full, Tollgate drops lines. | [Logs](docs/operations.md#logs) |
+| Access logs | One JSON line on standard error for each request, with tokens, cost, timings, and the target. No prompt text. Log lines go through a 4 MiB buffer. When the reader stops and the buffer is full, Tollgate drops lines. | [Logs](docs/operations.md#logs) |
 | Usage events | One JSON line for each request in `usage.path`. `tollgate report` groups them by tenant, key, session, route, provider, hour, or day. | [Usage file](docs/operations.md#usage-file) |
 | Metrics | `GET /metrics` on the admin port, with the prefix `tollgate_`. A Grafana dashboard is in [`deploy/grafana`](deploy/grafana/tollgate.json). | [Metrics](docs/observability.md#metrics) |
 | Traces | OTLP/HTTP to `telemetry.otlp_endpoint`, with GenAI attributes and one span for each upstream attempt. | [Traces](docs/observability.md#traces) |

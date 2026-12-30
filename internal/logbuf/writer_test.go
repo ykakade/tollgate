@@ -240,19 +240,31 @@ func TestBlockedReaderNeverBlocksWrite(t *testing.T) {
 		t.Fatalf("got %d lines, want 2 lines and 1 warning:\n%s", len(lines), dst.String())
 	}
 	wantLine := string(bytes.TrimSuffix(line, []byte("\n")))
-	if lines[0] != wantLine || lines[1] != wantLine {
+	var data []string
+	var warned bool
+	for _, raw := range lines {
+		var v struct {
+			Level   string `json:"level"`
+			Msg     string `json:"msg"`
+			Dropped int64  `json:"dropped"`
+		}
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			t.Fatalf("line is not JSON: %v: %q", err, raw)
+		}
+		if v.Msg == "log lines dropped" {
+			if warned || v.Level != "WARN" || v.Dropped != 10 {
+				t.Errorf("warning = %+v, want one WARN with 10 dropped lines", v)
+			}
+			warned = true
+			continue
+		}
+		data = append(data, raw)
+	}
+	if !warned {
+		t.Errorf("the output has no drop warning:\n%s", dst.String())
+	}
+	if len(data) != 2 || data[0] != wantLine || data[1] != wantLine {
 		t.Errorf("the two lines changed order or content:\n%s", dst.String())
-	}
-	var warn struct {
-		Level   string `json:"level"`
-		Msg     string `json:"msg"`
-		Dropped int64  `json:"dropped"`
-	}
-	if err := json.Unmarshal([]byte(lines[2]), &warn); err != nil {
-		t.Fatalf("warning is not JSON: %v: %q", err, lines[2])
-	}
-	if warn.Level != "WARN" || warn.Msg != "log lines dropped" || warn.Dropped != 10 {
-		t.Errorf("warning = %+v, want WARN log lines dropped with 10 lines", warn)
 	}
 }
 
@@ -298,16 +310,25 @@ func TestReserveKeepsWarnings(t *testing.T) {
 		t.Errorf("the ERROR line is in the output:\n%s", out)
 	}
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	var last struct {
-		Level   string `json:"level"`
-		Msg     string `json:"msg"`
-		Dropped int64  `json:"dropped"`
+	var warned bool
+	for _, raw := range lines {
+		var v struct {
+			Level   string `json:"level"`
+			Msg     string `json:"msg"`
+			Dropped int64  `json:"dropped"`
+		}
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			t.Fatalf("line is not JSON: %v: %q", err, raw)
+		}
+		if v.Msg == "log lines dropped" {
+			if warned || v.Level != "WARN" || v.Dropped != 3 {
+				t.Errorf("warning = %+v, want one WARN with 3 drops", v)
+			}
+			warned = true
+		}
 	}
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
-		t.Fatalf("the last line is not JSON: %v", err)
-	}
-	if last.Msg != "log lines dropped" || last.Dropped != 3 {
-		t.Errorf("last line = %+v, want warning with 3 drops", last)
+	if !warned {
+		t.Errorf("the output has no drop warning:\n%s", out)
 	}
 }
 
