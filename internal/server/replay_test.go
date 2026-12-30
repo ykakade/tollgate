@@ -204,7 +204,13 @@ tenants:
 		clock.add(replayGap)
 	}
 	events := waitEvents(t, c, len(bodies))
-	g, _ := usage.Summarize(events, usage.ByNone)
+	g, _ := usage.Summarize(func(yield func(*usage.Event) bool) {
+		for i := range events {
+			if !yield(&events[i]) {
+				return
+			}
+		}
+	}, usage.ByNone)
 	res := replayResult{
 		Scenario: sc.Name, Sticky: sticky, Requests: g[0].Requests, Switches: g[0].TargetSwitches,
 		InputTokens: g[0].InputTokens, CacheReadTokens: g[0].CacheReadTokens, CacheWriteTokens: g[0].CacheWriteTokens,

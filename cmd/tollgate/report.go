@@ -61,12 +61,19 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Tollgate cannot read the usage file %s: %v\n", *file, err)
 		return exitError
 	}
-	groups, err := usage.Summarize(events, *groupBy)
+	seq := func(yield func(*usage.Event) bool) {
+		for i := range events {
+			if !yield(&events[i]) {
+				return
+			}
+		}
+	}
+	groups, err := usage.Summarize(seq, *groupBy)
 	if err != nil {
 		fmt.Fprintf(stderr, "The group %q is not known. Use %s.\n", *groupBy, strings.Join(usage.GroupByValues, ", "))
 		return exitUsage
 	}
-	total, _ := usage.Summarize(events, usage.ByNone)
+	total, _ := usage.Summarize(seq, usage.ByNone)
 	if *format == "json" {
 		out := struct {
 			GroupBy string        `json:"group_by"`

@@ -132,7 +132,7 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request) {
 	if groupBy == "" {
 		groupBy = usage.ByNone
 	}
-	groups, err := usage.Summarize(a.Index.Events(f), groupBy)
+	groups, err := usage.Summarize(a.Index.Select(f), groupBy)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("The group_by value %q is not known. Use one of %v.", groupBy, usage.GroupByValues))
 		return
@@ -160,7 +160,7 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	all := usage.Sessions(a.Index.Events(f))
+	all := usage.Sessions(a.Index.Select(f))
 	out := make([]sessionView, 0, min(limit, len(all)))
 	for _, s := range all[:min(limit, len(all))] {
 		out = append(out, sessionView{Session: s, Budget: a.projection(&s)})
@@ -176,8 +176,18 @@ func (a *API) sessions(w http.ResponseWriter, r *http.Request) {
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	f := usage.Filter{SessionID: id, TenantID: r.URL.Query().Get("tenant")}
-	events := a.Index.Events(f)
-	sessions := usage.Sessions(events)
+	var tail [maxSessionEvents]*usage.Event
+	seen := 0
+	wrapped := func(yield func(*usage.Event) bool) {
+		for e := range a.Index.Select(f) {
+			tail[seen%maxSessionEvents] = e
+			seen++
+			if !yield(e) {
+				return
+			}
+		}
+	}
+	sessions := usage.Sessions(wrapped)
 	switch {
 	case len(sessions) == 0:
 		writeError(w, http.StatusNotFound, fmt.Sprintf("Tollgate has no events of the session %q. The admin API shows only the events in memory.", id))
@@ -187,8 +197,10 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := sessions[0]
-	if len(events) > maxSessionEvents {
-		events = events[len(events)-maxSessionEvents:]
+	start := max(seen-maxSessionEvents, 0)
+	events := make([]usage.Event, seen-start)
+	for i := start; i < seen; i++ {
+		events[i-start] = *tail[i%maxSessionEvents]
 	}
 	writeJSON(w, struct {
 		Session sessionView   `json:"session"`
@@ -329,7 +341,7 @@ func (a *API) keys(w http.ResponseWriter, _ *http.Request) {
 	now := a.now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	byKey := make(map[string]usage.Totals)
-	if groups, err := usage.Summarize(a.Index.Events(usage.Filter{From: month}), usage.ByKey); err == nil {
+	if groups, err := usage.Summarize(a.Index.Select(usage.Filter{From: month}), usage.ByKey); err == nil {
 		for _, g := range groups {
 			byKey[g.Key] = g.Totals
 		}
