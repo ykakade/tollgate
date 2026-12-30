@@ -200,24 +200,31 @@ func fetchStatus(ctx context.Context, c *adminClient, session, tenant string) st
 			sess = &resp.Sessions[0]
 		}
 	}
+	known := tenant != ""
+	if !known && sess != nil {
+		tenant = sess.TenantID
+		known = true
+	}
 	var keys struct {
 		Tenants []adminTenant `json:"tenants"`
 	}
-	code, err := c.get(ctx, "/admin/v1/keys", nil, &keys)
+	var keysQuery url.Values
+	if tenant != "" {
+		keysQuery = url.Values{"tenant": {tenant}}
+	}
+	code, err := c.get(ctx, "/admin/v1/keys", keysQuery, &keys)
 	if msg := adminProblem(c.base, code, err); msg != "" {
 		st.Err = msg
 		return st
 	}
 
-	switch {
-	case tenant != "":
-	case sess != nil:
-		tenant = sess.TenantID
-	case len(keys.Tenants) == 1:
-		tenant = keys.Tenants[0].ID
-	default:
-		st.Waiting = true
-		return st
+	if !known {
+		if len(keys.Tenants) == 1 {
+			tenant = keys.Tenants[0].ID
+		} else {
+			st.Waiting = true
+			return st
+		}
 	}
 	var t *adminTenant
 	for i := range keys.Tenants {

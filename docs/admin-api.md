@@ -43,6 +43,8 @@ API responses use `Cache-Control: no-store`. No endpoint returns key hashes, pro
 | `/admin/v1/keys` | Configured tenants, key IDs, model permissions, budgets, rate limits and current-month key usage. A key with its own budgets has a `budgets` list, with the month spend of the key from the index. |
 
 Usage and session-list queries accept `tenant`, `session`, `key`, `from` and `to`.
+`/admin/v1/keys` accepts `tenant`. With `tenant`, the response contains only that tenant.
+An unknown tenant returns an empty `tenants` list with status 200.
 Times use RFC 3339. The range includes `from` and excludes `to`. The default range is the last 24 hours.
 `from` must be before `to`. Invalid filters return status 400.
 

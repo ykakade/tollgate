@@ -324,18 +324,23 @@ func budgetViews(budgets []config.Budget, monthSpend *int64) []budgetView {
 }
 
 // keys lists the tenants and their keys, with the usage of each key in
-// the current month. It never shows a key hash.
-func (a *API) keys(w http.ResponseWriter, _ *http.Request) {
+// the current month. It never shows a key hash. The tenant parameter
+// limits the response to one tenant.
+func (a *API) keys(w http.ResponseWriter, r *http.Request) {
+	tenant := r.URL.Query().Get("tenant")
 	now := a.now().UTC()
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	byKey := make(map[string]usage.Totals)
-	if groups, err := usage.Summarize(a.Index.Events(usage.Filter{From: month}), usage.ByKey); err == nil {
+	if groups, err := usage.Summarize(a.Index.Events(usage.Filter{From: month, TenantID: tenant}), usage.ByKey); err == nil {
 		for _, g := range groups {
 			byKey[g.Key] = g.Totals
 		}
 	}
 	out := make([]tenantView, 0, len(a.Config.Tenants))
 	for _, t := range a.Config.Tenants {
+		if tenant != "" && t.ID != tenant {
+			continue
+		}
 		tv := tenantView{ID: t.ID, Models: t.Models, Limits: limitsView(t.Limits), Budgets: []budgetView{}, Redacted: []string{}, Keys: []keyView{}}
 		var spend int64
 		for _, k := range t.Keys {
