@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -275,7 +276,7 @@ partial
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := index.Events(Filter{})
+	got := slices.Collect(index.Select(Filter{}))
 	if len(got) != 2 || got[0].CostMicroUSD != 5 || got[1].CostMicroUSD != 9 {
 		t.Fatalf("replayed events = %+v", got)
 	}

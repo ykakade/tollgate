@@ -3,6 +3,7 @@ package usage
 import (
 	"cmp"
 	"fmt"
+	"iter"
 	"slices"
 	"sync"
 	"time"
@@ -13,13 +14,22 @@ import (
 // queue. Use NewIndex to make one. It is safe for concurrent use.
 type Index struct {
 	mu     sync.RWMutex
-	blocks [][]Event // allocated as the ring fills, up to limit events
+	blocks []*indexBlock
+	head   int // the offset of the oldest event in the first block
 	size   int
 	limit  int
-	next   int // the position of the next event when the ring is full
 }
 
 const indexBlockSize = 256
+
+// indexBlock holds up to 256 events. A slot is written one time and never
+// changes. The time range includes only written slots, and it can include
+// events that the head offset has evicted.
+type indexBlock struct {
+	events [indexBlockSize]Event
+	minTS  time.Time
+	maxTS  time.Time
+}
 
 // NewIndex returns an index that keeps at most capacity events. When it is
 // full, a new event replaces the oldest event.
@@ -31,17 +41,30 @@ func NewIndex(capacity int) *Index {
 func (ix *Index) Emit(e Event) bool {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
-	pos := ix.next
-	if ix.size < ix.limit {
-		pos = ix.size
-		if pos%indexBlockSize == 0 {
-			ix.blocks = append(ix.blocks, make([]Event, min(indexBlockSize, ix.limit-pos)))
+	pos := ix.head + ix.size
+	var b *indexBlock
+	if pos/indexBlockSize == len(ix.blocks) {
+		b = &indexBlock{minTS: e.TS, maxTS: e.TS}
+		ix.blocks = append(ix.blocks, b)
+	} else {
+		b = ix.blocks[pos/indexBlockSize]
+		if b.maxTS.Before(e.TS) {
+			b.maxTS = e.TS
+		} else if e.TS.Before(b.minTS) {
+			b.minTS = e.TS
 		}
+	}
+	b.events[pos%indexBlockSize] = e
+	if ix.size < ix.limit {
 		ix.size++
 	} else {
-		ix.next = (ix.next + 1) % ix.size
+		ix.head++
+		if ix.head == indexBlockSize {
+			ix.head = 0
+			ix.blocks[0] = nil
+			ix.blocks = ix.blocks[1:]
+		}
 	}
-	ix.blocks[pos/indexBlockSize][pos%indexBlockSize] = e
 	return true
 }
 
@@ -52,20 +75,48 @@ func (ix *Index) Len() int {
 	return ix.size
 }
 
-// Events returns a copy of the events that match f, in the order that the
-// index got them.
-func (ix *Index) Events(f Filter) []Event {
-	ix.mu.RLock()
-	defer ix.mu.RUnlock()
-	var out []Event
-	for i := range ix.size {
-		pos := (ix.next + i) % ix.size
-		e := &ix.blocks[pos/indexBlockSize][pos%indexBlockSize]
-		if f.Match(e) {
-			out = append(out, *e)
+// Select yields the events that match f, in the order that the index got
+// them. The events are immutable, and the iterator scans without the lock.
+func (ix *Index) Select(f Filter) iter.Seq[*Event] {
+	type snapshotBlock struct {
+		block *indexBlock
+		minTS time.Time
+		maxTS time.Time
+	}
+	return func(yield func(*Event) bool) {
+		ix.mu.RLock()
+		if ix.size == 0 {
+			ix.mu.RUnlock()
+			return
+		}
+		blocks := make([]snapshotBlock, len(ix.blocks))
+		for i, b := range ix.blocks {
+			blocks[i] = snapshotBlock{block: b, minTS: b.minTS, maxTS: b.maxTS}
+		}
+		head, size := ix.head, ix.size
+		ix.mu.RUnlock()
+		remaining := size
+		for i, sb := range blocks {
+			if remaining == 0 {
+				return
+			}
+			start := 0
+			if i == 0 {
+				start = head
+			}
+			n := min(indexBlockSize-start, remaining)
+			remaining -= n
+			if (!f.From.IsZero() && sb.maxTS.Before(f.From)) || (!f.To.IsZero() && !sb.minTS.Before(f.To)) {
+				continue
+			}
+			for j := start; j < start+n; j++ {
+				e := &sb.block.events[j]
+				if f.Match(e) && !yield(e) {
+					return
+				}
+			}
 		}
 	}
-	return out
 }
 
 // Filter selects events. An empty field matches all events.
@@ -182,26 +233,29 @@ const (
 // GroupByValues lists the values of the groupBy argument of Summarize.
 var GroupByValues = []string{ByNone, ByTenant, ByKey, BySession, ByRoute, ByProvider, ByHour, ByDay}
 
-// groupKey returns the key of e for groupBy.
-func groupKey(e *Event, groupBy string) string {
+// groupKey is a comparable key of one group. ts is the Unix time of an
+// hour or a day for time groups.
+type groupKey struct {
+	a, b string
+	ts   int64
+}
+
+// groupLabel returns the key string of a group.
+func groupLabel(k groupKey, groupBy string) string {
 	switch groupBy {
-	case ByTenant:
-		return e.TenantID
-	case ByKey:
-		return e.TenantID + "/" + e.KeyID
-	case BySession:
-		return e.TenantID + "/" + e.SessionID
-	case ByRoute:
-		return e.RouteModel
+	case ByTenant, ByRoute:
+		return k.a
+	case ByKey, BySession:
+		return k.a + "/" + k.b
 	case ByProvider:
-		if e.Provider == "" {
+		if k.a == "" {
 			return ""
 		}
-		return e.Provider + "/" + e.ProviderModel
+		return k.a + "/" + k.b
 	case ByHour:
-		return e.TS.UTC().Truncate(time.Hour).Format(time.RFC3339)
+		return time.Unix(k.ts, 0).UTC().Format(time.RFC3339)
 	case ByDay:
-		return e.TS.UTC().Format(time.DateOnly)
+		return time.Unix(k.ts, 0).UTC().Format(time.DateOnly)
 	}
 	return ""
 }
@@ -209,21 +263,41 @@ func groupKey(e *Event, groupBy string) string {
 // Summarize returns the totals of events for each key of groupBy, one of
 // GroupByValues. Groups by time are in time order. Other groups are in
 // order of cost, the largest first.
-func Summarize(events []Event, groupBy string) ([]Group, error) {
+func Summarize(events iter.Seq[*Event], groupBy string) ([]Group, error) {
 	if !slices.Contains(GroupByValues, groupBy) {
 		return nil, fmt.Errorf("unknown group %q", groupBy)
 	}
-	byKey := make(map[string]*Group)
+	byKey := make(map[groupKey]*Group)
 	var out []*Group
-	for i := range events {
-		k := groupKey(&events[i], groupBy)
-		g := byKey[k]
-		if g == nil {
-			g = &Group{Key: k}
-			byKey[k] = g
-			out = append(out, g)
+	if events != nil {
+		for e := range events {
+			var k groupKey
+			switch groupBy {
+			case ByTenant:
+				k.a = e.TenantID
+			case ByKey:
+				k.a, k.b = e.TenantID, e.KeyID
+			case BySession:
+				k.a, k.b = e.TenantID, e.SessionID
+			case ByRoute:
+				k.a = e.RouteModel
+			case ByProvider:
+				if e.Provider != "" {
+					k.a, k.b = e.Provider, e.ProviderModel
+				}
+			case ByHour:
+				k.ts = e.TS.UTC().Truncate(time.Hour).Unix()
+			case ByDay:
+				k.ts = e.TS.UTC().Truncate(24 * time.Hour).Unix()
+			}
+			g := byKey[k]
+			if g == nil {
+				g = &Group{Key: groupLabel(k, groupBy)}
+				byKey[k] = g
+				out = append(out, g)
+			}
+			g.add(e)
 		}
-		g.add(&events[i])
 	}
 	result := make([]Group, len(out))
 	for i, g := range out {
@@ -255,30 +329,31 @@ type Session struct {
 
 // Sessions returns the sessions of the events, the most recent first.
 // Events without a session are not in a session.
-func Sessions(events []Event) []Session {
+func Sessions(events iter.Seq[*Event]) []Session {
 	type key struct{ tenant, session string }
 	byKey := make(map[key]*Session)
-	for i := range events {
-		e := &events[i]
-		if e.SessionID == "" {
-			continue
-		}
-		k := key{e.TenantID, e.SessionID}
-		s := byKey[k]
-		if s == nil {
-			s = &Session{TenantID: e.TenantID, SessionID: e.SessionID, Derived: e.SessionDerived, First: e.TS}
-			byKey[k] = s
-		}
-		if e.TS.Before(s.First) {
-			s.First = e.TS
-		}
-		if !e.TS.Before(s.Last) {
-			s.Last = e.TS
-			if e.Provider != "" {
-				s.Provider, s.Model = e.Provider, e.ProviderModel
+	if events != nil {
+		for e := range events {
+			if e.SessionID == "" {
+				continue
 			}
+			k := key{e.TenantID, e.SessionID}
+			s := byKey[k]
+			if s == nil {
+				s = &Session{TenantID: e.TenantID, SessionID: e.SessionID, Derived: e.SessionDerived, First: e.TS}
+				byKey[k] = s
+			}
+			if e.TS.Before(s.First) {
+				s.First = e.TS
+			}
+			if !e.TS.Before(s.Last) {
+				s.Last = e.TS
+				if e.Provider != "" {
+					s.Provider, s.Model = e.Provider, e.ProviderModel
+				}
+			}
+			s.add(e)
 		}
-		s.add(e)
 	}
 	out := make([]Session, 0, len(byKey))
 	for _, s := range byKey {
