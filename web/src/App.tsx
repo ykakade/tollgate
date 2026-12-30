@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { get, getToken, setToken, type Info, type Tenant } from './api';
+import { get, getToken, setToken, type Info } from './api';
 import { ago } from './format';
 import { makeRange, useHash, usePoll, useTheme, type RangeName, type Theme } from './hooks';
 import { Keys } from './pages/Keys';
@@ -70,8 +70,8 @@ export function App() {
   // A new range object each minute moves the window forward.
   const minute = Math.floor(Date.now() / 60_000);
   const range = useMemo(() => makeRange(rangeName), [rangeName, minute, generation]);
-  const info = usePoll(() => get<Info>('/admin/v1/info'), `info:${generation}`, onUnauthorized);
-  const tenants = usePoll(() => get<{ tenants: Tenant[] }>('/admin/v1/keys'), `tenants:${generation}`, onUnauthorized);
+  const info = usePoll((signal) => get<Info>('/admin/v1/info', {}, signal), `info:${generation}`, onUnauthorized);
+  const tenants = usePoll((signal) => get<{ tenants: string[] }>('/admin/v1/tenants', {}, signal), `tenants:${generation}`, onUnauthorized);
 
   const sessionMatch = /^\/sessions\/([^/]+)\/(.+)$/.exec(hash);
   const section = sessionMatch ? '/sessions' : (pages.find((p) => p.path === hash)?.path ?? '/');
@@ -140,9 +140,9 @@ export function App() {
             Tenant
             <select value={tenant} onChange={(e) => setTenant(e.target.value)}>
               <option value="">All tenants</option>
-              {tenants.data?.tenants.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.id}
+              {tenants.data?.tenants.map((id) => (
+                <option key={id} value={id}>
+                  {id}
                 </option>
               ))}
             </select>

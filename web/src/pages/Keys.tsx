@@ -9,7 +9,7 @@ function micro(limit: string): number {
 }
 
 export function Keys({ tenant, onUnauthorized }: { tenant: string; onUnauthorized: () => void }) {
-  const { data, error, loading } = usePoll(() => get<{ tenants: Tenant[] }>('/admin/v1/keys'), 'keys', onUnauthorized);
+  const { data, error, loading } = usePoll((signal) => get<{ tenants: Tenant[] }>('/admin/v1/keys', {}, signal), 'keys', onUnauthorized);
   if (!data) return error ? <ErrorNotice error={error} /> : <div className="empty">Loading…</div>;
   const tenants = data.tenants.filter((t) => !tenant || t.id === tenant);
   return (

@@ -1,46 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { UnauthorizedError } from './api';
+import { Poller, type Loaded } from './poll';
 
-// refreshMs is the time between two reads of the admin API.
-const refreshMs = 10_000;
+export type { Loaded } from './poll';
 
-export interface Loaded<T> {
-  data: T | undefined;
-  error: Error | undefined;
-  // loading is true while a read runs. The last data stays visible.
-  loading: boolean;
-}
-
-// usePoll calls load now, again when key changes, and every 10 s. It keeps
-// the last data while a new read runs, so the page does not jump.
-export function usePoll<T>(load: () => Promise<T>, key: string, onUnauthorized: () => void): Loaded<T> {
+// usePoll calls load now, again when key changes, every 10 s while the tab
+// is visible, and when the tab becomes visible with data older than 10 s.
+// It keeps the last data while a new read runs, so the page does not jump.
+export function usePoll<T>(load: (signal: AbortSignal) => Promise<T>, key: string, onUnauthorized: () => void): Loaded<T> {
   const [state, setState] = useState<Loaded<T>>({ data: undefined, error: undefined, loading: true });
   const loadRef = useRef(load);
   loadRef.current = load;
-  const run = useCallback(
-    async (signal: { stale: boolean }) => {
-      setState((s) => ({ ...s, loading: true }));
-      try {
-        const data = await loadRef.current();
-        if (!signal.stale) setState({ data, error: undefined, loading: false });
-      } catch (e) {
-        if (signal.stale) return;
-        if (e instanceof UnauthorizedError) onUnauthorized();
-        setState((s) => ({ ...s, error: e instanceof Error ? e : new Error(String(e)), loading: false }));
-      }
-    },
-    [onUnauthorized],
-  );
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
+  const pollerRef = useRef<Poller<T> | null>(null);
+
   useEffect(() => {
-    const signal = { stale: false };
-    void run(signal);
-    const id = setInterval(() => void run(signal), refreshMs);
+    const poller = new Poller<T>(
+      (signal) => loadRef.current(signal),
+      key,
+      setState,
+      () => onUnauthorizedRef.current(),
+      () => !document.hidden,
+    );
+    pollerRef.current = poller;
+    poller.start();
+    const onVisibility = () => poller.visibilityChanged();
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      signal.stale = true;
-      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+      poller.stop();
+      pollerRef.current = null;
     };
-  }, [key, run]);
+  }, []);
+
+  useEffect(() => {
+    pollerRef.current?.setKey(key);
+  }, [key]);
+
   return state;
 }
 
