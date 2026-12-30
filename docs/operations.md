@@ -40,6 +40,14 @@ In an image or a host without `curl`, run `tollgate healthcheck`. It sends a req
 
 The body of `/readyz` has the state of the limit store, for example `{"status":"ready","store":"ok"}`. If Redis does not answer, the body has `"store":"unavailable"`, and the status stays 200 ([ADR 0020](adr/0020-readyz-store.md)). Monitor this field to find a Redis outage.
 
+## Memory and open streams
+
+Tollgate holds the request body in memory while it reads it, masks it, and prepares the body for each target. A request body stays available for a retry or fallback before the first response byte goes to the client.
+
+When the first response byte goes to the client, Tollgate drops the client body, the prepared bodies, and the references that the upstream transport holds. The rest of a long stream then keeps no copy of the request body. The redaction mapping of a masked stream stays in memory until the request ends, because Tollgate needs it to restore the placeholders. The response cache keeps only the responses that its size limit allows (see [exact response cache](agent-features.md#exact-response-cache)).
+
+With 200 open streams of 1 MiB, this release reduces the heap in use after garbage collection from 420 MiB to 16 MiB. See the [benchmark](benchmark.md) for the published throughput and memory results.
+
 ## Metrics and traces
 
 Prometheus reads `GET /metrics` on the admin port, by default `127.0.0.1:9090`. To send traces, set `telemetry.otlp_endpoint`.

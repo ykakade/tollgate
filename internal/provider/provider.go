@@ -6,16 +6,17 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/textproto"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -115,17 +116,97 @@ func (a *HTTPAdapter) Send(ctx context.Context, r *Request) (*http.Response, err
 	u.Path = strings.TrimSuffix(u.Path, "/") + r.Path
 	u.RawPath = ""
 	u.RawQuery = r.RawQuery
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(r.Body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("make upstream request: %w", err)
 	}
 	req.Header = ForwardHeader(r.Header)
 	a.auth(req.Header)
+	release := SetRequestBody(req, r.Body)
 	resp, err := a.transport.RoundTrip(req)
+	release()
 	if err != nil {
 		return nil, fmt.Errorf("send upstream request: %w", err)
 	}
 	return resp, nil
+}
+
+// SetRequestBody sets the body of req to data, with a GetBody function that
+// can send the same bytes again. The body drops its reference to data at EOF
+// or Close. The returned function drops the reference of GetBody. Call it
+// after the transport returns the response.
+func SetRequestBody(req *http.Request, data []byte) (release func()) {
+	if len(data) == 0 {
+		req.Body = http.NoBody
+		req.ContentLength = 0
+		req.GetBody = func() (io.ReadCloser, error) { return http.NoBody, nil }
+		return func() {}
+	}
+	src := &bodySource{data: data}
+	req.Body = &requestBody{data: data}
+	req.ContentLength = int64(len(data))
+	req.GetBody = func() (io.ReadCloser, error) {
+		b := src.get()
+		if b == nil {
+			return nil, errors.New("request body released")
+		}
+		return &requestBody{data: b}, nil
+	}
+	return src.release
+}
+
+// bodySource holds the bytes of a request body for GetBody until release.
+type bodySource struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (s *bodySource) get() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data
+}
+
+func (s *bodySource) release() {
+	s.mu.Lock()
+	s.data = nil
+	s.mu.Unlock()
+}
+
+// requestBody is the body of one upstream request. It drops its reference to
+// the bytes at EOF or Close.
+type requestBody struct {
+	mu   sync.Mutex
+	data []byte
+	off  int
+}
+
+func (b *requestBody) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.data == nil {
+		return 0, io.EOF
+	}
+	if b.off >= len(b.data) {
+		b.data = nil
+		b.off = 0
+		return 0, io.EOF
+	}
+	n := copy(p, b.data[b.off:])
+	b.off += n
+	if b.off >= len(b.data) {
+		b.data = nil
+		b.off = 0
+	}
+	return n, nil
+}
+
+func (b *requestBody) Close() error {
+	b.mu.Lock()
+	b.data = nil
+	b.off = 0
+	b.mu.Unlock()
+	return nil
 }
 
 // NewTransport returns the transport for one provider. It keeps a pool of

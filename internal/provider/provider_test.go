@@ -1,10 +1,14 @@
 package provider
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strings"
 	"testing"
+	"weak"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -149,5 +153,61 @@ func TestBodyMeterModel(t *testing.T) {
 		if got := m.Model(); got != tt.want {
 			t.Errorf("%s: Model() = %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestSetRequestBody(t *testing.T) {
+	data := []byte(strings.Repeat("x", 64<<10))
+	want := bytes.Clone(data)
+	req := &http.Request{}
+	release := SetRequestBody(req, data)
+	p := weak.Make(&data[0])
+	data = nil
+	if req.ContentLength != int64(len(want)) || req.GetBody == nil {
+		t.Fatalf("ContentLength = %d, GetBody nil = %v", req.ContentLength, req.GetBody == nil)
+	}
+	first, err := io.ReadAll(req.Body)
+	if err != nil || !bytes.Equal(first, want) {
+		t.Fatalf("first body = %d bytes, err %v", len(first), err)
+	}
+	// The bytes stay available for another attempt before release.
+	body, err := req.GetBody()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := io.ReadAll(body)
+	if err != nil || !bytes.Equal(second, want) {
+		t.Fatalf("second body = %d bytes, err %v", len(second), err)
+	}
+	if _, err := io.ReadAll(req.Body); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	for range 5 {
+		runtime.GC()
+		if p.Value() == nil {
+			break
+		}
+		runtime.Gosched()
+	}
+	if p.Value() != nil {
+		t.Fatal("release kept the request body")
+	}
+	if _, err := req.GetBody(); err == nil {
+		t.Fatal("GetBody after release = nil error, want an error")
+	}
+	if !bytes.Equal(first, want) || !bytes.Equal(second, want) {
+		t.Fatal("the request bytes changed")
+	}
+
+	empty := &http.Request{}
+	release = SetRequestBody(empty, nil)
+	if empty.Body != http.NoBody || empty.ContentLength != 0 {
+		t.Fatalf("empty body = %v, length %d", empty.Body, empty.ContentLength)
+	}
+	release()
+	b, err := empty.GetBody()
+	if err != nil || b != http.NoBody {
+		t.Fatalf("empty GetBody = %v, %v", b, err)
 	}
 }

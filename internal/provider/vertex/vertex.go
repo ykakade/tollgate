@@ -8,7 +8,6 @@
 package vertex
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -111,7 +110,7 @@ func (a *Adapter) Send(ctx context.Context, r *provider.Request) (*http.Response
 	if err != nil {
 		return nil, fmt.Errorf("get google access token: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(r.Body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("make upstream request: %w", err)
 	}
@@ -119,7 +118,9 @@ func (a *Adapter) Send(ctx context.Context, r *provider.Request) (*http.Response
 	// The version goes in the body.
 	req.Header.Del("Anthropic-Version")
 	tok.SetAuthHeader(req)
+	release := provider.SetRequestBody(req, r.Body)
 	resp, err := a.transport.RoundTrip(req)
+	release()
 	if err != nil {
 		return nil, fmt.Errorf("send upstream request: %w", err)
 	}

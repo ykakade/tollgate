@@ -132,5 +132,6 @@ Most of the CPU time is for the requests with a 100 KiB body. Tollgate reads the
 - **The memory store.** Tollgate used the memory store. With the Redis store, each request also waits for Redis. This run did not measure Redis. Set `BENCH_REDIS_URL` to add a `tollgate-redis` target.
 - **Anthropic API only.** The mix has no OpenAI requests and no tool use.
 - **Percentile differences.** The added p99 is the p99 through the gateway minus the p99 direct. It is not the p99 of the added time of each request. The p99 values come from 768 to 20,000 requests, so the p99 of the small scenarios is less certain.
+- **Memory results.** The memory numbers on this page come from the run of 2026-11-29. That run used commit `2b5a6cd`, before Tollgate released the request body when the response starts. A new run can show lower memory with open streams.
 
 The archived harness can use the fake provider as the target to measure the noise floor.

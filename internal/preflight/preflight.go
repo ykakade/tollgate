@@ -202,6 +202,16 @@ func Decode(body []byte) (*Request, error) {
 	return r, nil
 }
 
+// ReleaseBody drops the reference of r to the request body. After
+// ReleaseBody, the fields Model, Stream, MaxTokens and EstimateInputTokens
+// remain valid. The methods that read the request bytes, such as Message and
+// Rewrite, are not valid.
+func (r *Request) ReleaseBody() {
+	r.body = nil
+	r.messageSpans = nil
+	r.inputSpans = nil
+}
+
 // readList reads the value of a member that can be an array, such as
 // messages or input. It returns the span of the value and, if it is an
 // array, the span of each element, so that later reads do not decode the

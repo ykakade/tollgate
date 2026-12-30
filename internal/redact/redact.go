@@ -148,8 +148,10 @@ func (m *Mapping) placeholder(name, value string) string {
 	}
 	m.counts[name]++
 	p := "[" + name + "_" + strconv.Itoa(m.counts[name]) + "]"
-	m.byValue[value] = p
-	m.values[p] = value
+	// Keep only the matched text, not the JSON string that contains it.
+	v := strings.Clone(value)
+	m.byValue[v] = p
+	m.values[p] = v
 	m.maxLen = max(m.maxLen, len(p))
 	return p
 }
