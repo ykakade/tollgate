@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - Redaction of large request bodies took seconds. The built-in detectors now run their original regular expressions on candidate spans from a linear byte scanner. The placeholder check uses a linear scan. A 1 MiB body with all four kinds takes milliseconds, and a dense access log no longer takes seconds. Custom patterns still use the Go regular expression engine.
+- Placeholder restoration searched from each `[` to the end of the text, so text with many unmatched brackets was slow. It now searches only the length of the longest placeholder.
 
 ## [0.2.0] - 2026-12-04
 

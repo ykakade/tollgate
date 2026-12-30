@@ -517,3 +517,59 @@ func TestMaskReusedUnquoteBuffer(t *testing.T) {
 		t.Fatalf("UnmaskJSON did not restore all values: got %d bytes, want %d", len(back), len(body))
 	}
 }
+
+func TestRestoreMatchesReference(t *testing.T) {
+	r, err := New(Kinds(), []Pattern{{Name: "LONG_NAME", Regex: `LONG-[0-9]+`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, m, err := r.Mask([]byte(`{"a":"ann@example.com","b":"10.0.0.1","c":"LONG-42","d":"123-45-6789","e":"4111 1111 1111 1111"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const longest = "[LONG_NAME_1]"
+	if len(longest) != m.maxLen {
+		t.Fatalf("maxLen = %d, want %d", m.maxLen, len(longest))
+	}
+	if got := m.Restore("head " + longest); got != "head LONG-42" {
+		t.Fatalf("a placeholder of exactly maxLen at the end gave %q", got)
+	}
+	cases := []string{
+		longest,
+		longest + " tail",
+		"head " + longest,
+		"[EMAIL_1]" + longest + "[IP_1]",
+		"[EMAIL_1][EMAIL_1][IP_1]",
+		"[" + longest + "][" + longest + "]",
+		"[EMAIL_1",
+		"[EMAIL_[1",
+		"[",
+		"]",
+		"[]",
+		"[EMAIL_1]]",
+		"[[EMAIL_1]]",
+		"[LONG_NAME_123456789]",
+		"[LONG_NAME_123456789] [EMAIL_1]",
+		"[UNKNOWN_1]",
+		"[EMAIL_10]",
+		"[email_1]",
+		strings.Repeat("[", 100),
+		"[" + strings.Repeat("a", 100) + "] [EMAIL_1]",
+		"[" + strings.Repeat("a", 1000) + "]" + longest,
+	}
+	for _, s := range cases {
+		got := m.Restore(s)
+		want := referenceRestore(m, s)
+		if got != want {
+			t.Fatalf("Restore(%q):\n got %q\nwant %q", s, got, want)
+		}
+	}
+	rng := rand.New(rand.NewPCG(0xbeef, 11))
+	alphabet := "[]EMAIL_1LONG_NAME_ x"
+	for i := 0; i < 3000; i++ {
+		s := randomAlphabetString(rng, alphabet, rng.IntN(100))
+		if got, want := m.Restore(s), referenceRestore(m, s); got != want {
+			t.Fatalf("Restore(%q):\n got %q\nwant %q", s, got, want)
+		}
+	}
+}

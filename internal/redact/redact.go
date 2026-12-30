@@ -297,6 +297,7 @@ func (m *Mapping) Restore(s string) string {
 			break
 		}
 		i := search + rel
+		// A longer placeholder is refused, so stop searching at maxLen.
 		end := strings.IndexByte(s[i:min(len(s), i+m.maxLen)], ']')
 		if end < 0 {
 			search = i + 1

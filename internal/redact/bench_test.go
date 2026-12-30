@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json/jsontext"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -84,7 +85,7 @@ func BenchmarkMaskDenseLog(b *testing.B) {
 	}
 }
 
-func BenchmarkRestoreBrackets(b *testing.B) {
+func BenchmarkRestore(b *testing.B) {
 	r, err := New(Kinds(), nil)
 	if err != nil {
 		b.Fatal(err)
@@ -93,13 +94,27 @@ func BenchmarkRestoreBrackets(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	unit := "abc def ghi jkl [ mnopqrstu\n"
-	text := strings.Repeat(unit, (1<<20)/len(unit)+1)[:1<<20]
-	b.ReportAllocs()
-	b.SetBytes(int64(len(text)))
-	for b.Loop() {
-		if len(m.Restore(text)) == 0 {
-			b.Fatal("empty result")
+	cases := []struct {
+		name string
+		unit string
+	}{
+		{"code", "func handle(items []Item, i int) error {\n\tif items[i] == nil {\n\t\treturn fmt.Errorf(\"item %d is nil\", i)\n\t}\n\treturn nil\n}\n"},
+		{"terminal", "\x1b[32mok\x1b[0m\n"},
+		{"brackets", "["},
+	}
+	for _, c := range cases {
+		for _, size := range []int{100 << 10, 1 << 20} {
+			c, size := c, size
+			b.Run(fmt.Sprintf("%s/%dKB", c.name, size>>10), func(b *testing.B) {
+				text := strings.Repeat(c.unit, size/len(c.unit)+1)[:size]
+				b.ReportAllocs()
+				b.SetBytes(int64(len(text)))
+				for b.Loop() {
+					if len(m.Restore(text)) == 0 {
+						b.Fatal("empty result")
+					}
+				}
+			})
 		}
 	}
 }
