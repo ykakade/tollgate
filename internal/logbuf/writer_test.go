@@ -381,4 +381,7 @@ func TestWriteError(t *testing.T) {
 	if calls := dst.calls.Load(); calls == 0 || calls > 100 {
 		t.Errorf("output Write calls = %d, want 1 to 100", calls)
 	}
+	if got := w.Dropped(); got != 100 {
+		t.Errorf("Dropped = %d, want 100", got)
+	}
 }

@@ -116,7 +116,7 @@ func TestLogDroppedCollector(t *testing.T) {
 	m.WatchLogDropped(dropped.Load)
 	dropped.Store(7)
 	want := `
-# HELP tollgate_log_lines_dropped_total Log lines that Tollgate did not write, because the log buffer was full.
+# HELP tollgate_log_lines_dropped_total Log lines that Tollgate did not write, because the log buffer was full or a write failed.
 # TYPE tollgate_log_lines_dropped_total counter
 tollgate_log_lines_dropped_total 7
 `

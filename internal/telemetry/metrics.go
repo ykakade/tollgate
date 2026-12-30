@@ -464,7 +464,7 @@ type logDroppedCollector struct {
 func newLogDroppedCollector() *logDroppedCollector {
 	return &logDroppedCollector{desc: prometheus.NewDesc(
 		prometheus.BuildFQName(Namespace, "", "log_lines_dropped_total"),
-		"Log lines that Tollgate did not write, because the log buffer was full.",
+		"Log lines that Tollgate did not write, because the log buffer was full or a write failed.",
 		nil, nil,
 	)}
 }
