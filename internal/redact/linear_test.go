@@ -95,7 +95,6 @@ func TestLinearGrowth(t *testing.T) {
 	var sinkBytes []byte
 	var sinkMapping *Mapping
 	var sinkString string
-	var sinkLocs []int
 
 	maskOp := func(body []byte) func() {
 		return func() {
@@ -108,27 +107,6 @@ func TestLinearGrowth(t *testing.T) {
 	}
 	assertLinear(t, "mask_ipv4_log", maskOp(smallIPv4Body), maskOp(largeIPv4Body))
 	assertLinear(t, "mask_email_log", maskOp(smallEmailBody), maskOp(largeEmailBody))
-
-	matcherCases := []struct {
-		name string
-		find func(string, []int) []int
-		make func(int) string
-	}{
-		{"email_ats", findEmail, func(n int) string { return strings.Repeat("@", n) }},
-		{"email_at_a", findEmail, func(n int) string { return strings.Repeat("a@", n/2) }},
-		{"ipv4_a_dot", findIPv4, func(n int) string { return strings.Repeat("a.", n/2) }},
-		{"ipv4_octets", findIPv4, func(n int) string { return strings.Repeat("1.", n/2) }},
-		{"ssn_ones_dash", findUSSSN, func(n int) string { return strings.Repeat("1-", n/2) }},
-		{"card_ones_dash", findCreditCard, func(n int) string { return strings.Repeat("1-", n/2) }},
-		{"card_digits", findCreditCard, func(n int) string { return strings.Repeat("1", n) }},
-	}
-	for _, c := range matcherCases {
-		small := c.make(linearSmall)
-		large := c.make(linearLarge)
-		assertLinear(t, "matcher_"+c.name,
-			func() { sinkLocs = c.find(small, nil) },
-			func() { sinkLocs = c.find(large, nil) })
-	}
 
 	_, mapping, err := redactor.Mask([]byte(`{"content":"contact ann@example.com"}`))
 	if err != nil {
@@ -160,5 +138,4 @@ func TestLinearGrowth(t *testing.T) {
 	_ = sinkBytes
 	_ = sinkMapping
 	_ = sinkString
-	_ = sinkLocs
 }

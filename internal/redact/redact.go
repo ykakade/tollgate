@@ -36,19 +36,17 @@ const (
 
 type builtin struct {
 	name string
-	// find appends the start and end offsets of each match in s to dst and
-	// returns the new slice.
-	find func(s string, dst []int) []int
+	re   *regexp.Regexp
 	// check, if not nil, reports whether the match at loc in s is a real
 	// value.
 	check func(s string, loc []int) bool
 }
 
 var builtins = map[string]builtin{
-	KindCreditCard: {"CARD", findCreditCard, func(s string, loc []int) bool { return luhn(s[loc[0]:loc[1]]) }},
-	KindEmail:      {"EMAIL", findEmail, nil},
-	KindIPv4:       {"IP", findIPv4, notDotted},
-	KindUSSSN:      {"SSN", findUSSSN, nil},
+	KindCreditCard: {"CARD", regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`), func(s string, loc []int) bool { return luhn(s[loc[0]:loc[1]]) }},
+	KindEmail:      {"EMAIL", regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`), nil},
+	KindIPv4:       {"IP", regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b`), notDotted},
+	KindUSSSN:      {"SSN", regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`), nil},
 }
 
 // Kinds returns the names of the built-in kinds, in order.
@@ -98,9 +96,9 @@ type Pattern struct {
 
 type detector struct {
 	name string
-	// re is set for a custom pattern. The built-in detectors use find.
-	re    *regexp.Regexp
-	find  func(s string, dst []int) []int
+	re   *regexp.Regexp
+	// span, if not nil, limits the regex search to candidate spans.
+	span  *spanRule
 	check func(s string, loc []int) bool
 }
 
@@ -118,7 +116,7 @@ func New(kinds []string, patterns []Pattern) (*Redactor, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown kind %q", k)
 		}
-		r.detectors = append(r.detectors, detector{name: b.name, find: b.find, check: b.check})
+		r.detectors = append(r.detectors, detector{name: b.name, re: b.re, span: spanRules[k], check: b.check})
 	}
 	for _, p := range patterns {
 		if err := CheckPattern(p.Regex); err != nil {
@@ -178,13 +176,11 @@ func (r *Redactor) Mask(body []byte) ([]byte, *Mapping, error) {
 func (r *Redactor) maskText(s string, m *Mapping) (string, bool) {
 	changed := false
 	for _, d := range r.detectors {
-		var locs []int
-		if d.re != nil {
-			for _, loc := range d.re.FindAllStringIndex(s, -1) {
-				locs = append(locs, loc[0], loc[1])
-			}
+		var locs [][]int
+		if d.span != nil {
+			locs = findSpans(d.re, d.span, s)
 		} else {
-			locs = d.find(s, nil)
+			locs = d.re.FindAllStringIndex(s, -1)
 		}
 		if len(locs) == 0 {
 			continue
@@ -199,8 +195,7 @@ func (r *Redactor) maskText(s string, m *Mapping) (string, bool) {
 		checkedOpen := -2
 		checkedClose := -2
 		checkedPlaceholder := false
-		for k := 0; k < len(locs); k += 2 {
-			loc := locs[k : k+2]
+		for _, loc := range locs {
 			for scan < loc[0] {
 				switch s[scan] {
 				case '[':
@@ -250,6 +245,10 @@ func (r *Redactor) maskText(s string, m *Mapping) (string, bool) {
 		s, changed = b.String(), true
 	}
 	return s, changed
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
 }
 
 // isPlaceholderSpan reports whether s[open:end+1] matches

@@ -191,6 +191,14 @@ func referenceUnmaskJSON(m *Mapping, body []byte) []byte {
 	return out
 }
 
+func flattenLocations(locs [][]int) []int {
+	var flat []int
+	for _, loc := range locs {
+		flat = append(flat, loc[0], loc[1])
+	}
+	return flat
+}
+
 func regexLocations(re *regexp.Regexp, s string) []int {
 	var flat []int
 	for _, loc := range re.FindAllStringIndex(s, -1) {
@@ -326,7 +334,7 @@ var commonFuzzSeeds = []string{
 	strings.Repeat("]", 30),
 }
 
-func fuzzLocations(f *testing.F, find func(string, []int) []int, re *regexp.Regexp, alphabet string) {
+func fuzzLocations(f *testing.F, kind string, re *regexp.Regexp, alphabet string) {
 	for _, s := range commonFuzzSeeds {
 		f.Add(s)
 	}
@@ -334,7 +342,7 @@ func fuzzLocations(f *testing.F, find func(string, []int) []int, re *regexp.Rege
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		got := find(s, nil)
+		got := flattenLocations(findSpans(builtins[kind].re, spanRules[kind], s))
 		want := regexLocations(re, s)
 		if !slices.Equal(got, want) {
 			t.Fatalf("matches of %q:\n got %v\nwant %v", s, got, want)
@@ -343,41 +351,41 @@ func fuzzLocations(f *testing.F, find func(string, []int) []int, re *regexp.Rege
 }
 
 func FuzzCreditCardLocations(f *testing.F) {
-	fuzzLocations(f, findCreditCard, referenceRegexes[KindCreditCard], "0123456789 -a_")
+	fuzzLocations(f, KindCreditCard, referenceRegexes[KindCreditCard], "0123456789 -a_")
 }
 
 func FuzzEmailLocations(f *testing.F) {
-	fuzzLocations(f, findEmail, referenceRegexes[KindEmail], "ab01@.-_+")
+	fuzzLocations(f, KindEmail, referenceRegexes[KindEmail], "ab01@.-_+")
 }
 
 func FuzzIPv4Locations(f *testing.F) {
-	fuzzLocations(f, findIPv4, referenceRegexes[KindIPv4], "0123456789.a_")
+	fuzzLocations(f, KindIPv4, referenceRegexes[KindIPv4], "0123456789.a_")
 }
 
 func FuzzUSSSNLocations(f *testing.F) {
-	fuzzLocations(f, findUSSSN, referenceRegexes[KindUSSSN], "0123456789-a_")
+	fuzzLocations(f, KindUSSSN, referenceRegexes[KindUSSSN], "0123456789-a_")
 }
 
-func TestMatchersMatchRegexOnSmallAlphabets(t *testing.T) {
+func TestSpanScannerMatchesRegexOnSmallAlphabets(t *testing.T) {
 	cases := []struct {
 		name     string
-		find     func(string, []int) []int
+		kind     string
 		re       *regexp.Regexp
 		alphabet string
 		maxLen   int
 		count    int
 	}{
-		{KindCreditCard, findCreditCard, referenceRegexes[KindCreditCard], "0123456789 -a_", 90, 5000},
-		{KindEmail, findEmail, referenceRegexes[KindEmail], "ab01@.-_+", 100, 8000},
-		{KindIPv4, findIPv4, referenceRegexes[KindIPv4], "0123456789.a_", 60, 5000},
-		{KindUSSSN, findUSSSN, referenceRegexes[KindUSSSN], "0123456789-a_", 50, 5000},
+		{KindCreditCard, KindCreditCard, referenceRegexes[KindCreditCard], "0123456789 -a_", 90, 5000},
+		{KindEmail, KindEmail, referenceRegexes[KindEmail], "ab01@.-_+", 100, 8000},
+		{KindIPv4, KindIPv4, referenceRegexes[KindIPv4], "0123456789.a_", 60, 5000},
+		{KindUSSSN, KindUSSSN, referenceRegexes[KindUSSSN], "0123456789-a_", 50, 5000},
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := rand.New(rand.NewPCG(uint64(i)+1, 0xc0ffee))
 			for j := 0; j < c.count; j++ {
 				s := randomAlphabetString(r, c.alphabet, r.IntN(c.maxLen+1))
-				got := c.find(s, nil)
+				got := flattenLocations(findSpans(builtins[c.kind].re, spanRules[c.kind], s))
 				want := regexLocations(c.re, s)
 				if !slices.Equal(got, want) {
 					t.Fatalf("matches of %q:\n got %v\nwant %v", s, got, want)
