@@ -81,8 +81,9 @@ type Metrics struct {
 	budgetSpend     *prometheus.GaugeVec
 	budgetLimit     *prometheus.GaugeVec
 
-	breakers *breakerCollector
-	dropped  *droppedCollector
+	breakers   *breakerCollector
+	dropped    *droppedCollector
+	logDropped *logDroppedCollector
 }
 
 // NewMetrics returns metrics with a new registry. The registry also has
@@ -183,8 +184,9 @@ func NewMetrics() *Metrics {
 			Namespace: Namespace, Name: "budget_limit_micro_usd",
 			Help: "Limit of each month budget in micro-USD. The key label is empty for a tenant budget.",
 		}, []string{"tenant", "key", "window"}),
-		breakers: newBreakerCollector(),
-		dropped:  newDroppedCollector(),
+		breakers:   newBreakerCollector(),
+		dropped:    newDroppedCollector(),
+		logDropped: newLogDroppedCollector(),
 	}
 	for _, kind := range []string{LimitRequests, LimitTokens, LimitBudget, LimitRunaway} {
 		m.limitRejections.WithLabelValues(kind)
@@ -194,7 +196,7 @@ func NewMetrics() *Metrics {
 		m.fallbacks, m.retries, m.retryExhausted, m.limitRejections,
 		m.activeStreams, m.storeErrors, m.cacheLoss, m.switches, m.budgetWarnings, m.budgetCutoffs,
 		m.downgrades, m.budgetAlerts, m.alertWebhooks, m.budgetSpend, m.budgetLimit,
-		m.breakers, m.dropped,
+		m.breakers, m.dropped, m.logDropped,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -361,6 +363,10 @@ func (m *Metrics) WatchBreakers(f func() []BreakerState) { m.breakers.set(f) }
 // usage events of a sink at each scrape.
 func (m *Metrics) WatchUsageDropped(sink string, f func() int64) { m.dropped.set(sink, f) }
 
+// WatchLogDropped sets the function that gives the number of dropped log
+// lines at each scrape.
+func (m *Metrics) WatchLogDropped(f func() int64) { m.logDropped.set(f) }
+
 func orNone(s string) string {
 	if s == "" {
 		return None
@@ -445,4 +451,38 @@ func (c *droppedCollector) Collect(ch chan<- prometheus.Metric) {
 	for sink, f := range c.sinks {
 		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.CounterValue, float64(f()), sink)
 	}
+}
+
+// logDroppedCollector reports the log_lines_dropped_total counter from the
+// count of the log writer.
+type logDroppedCollector struct {
+	desc *prometheus.Desc
+	mu   sync.Mutex
+	f    func() int64
+}
+
+func newLogDroppedCollector() *logDroppedCollector {
+	return &logDroppedCollector{desc: prometheus.NewDesc(
+		prometheus.BuildFQName(Namespace, "", "log_lines_dropped_total"),
+		"Log lines that Tollgate did not write, because the log buffer was full or a write failed.",
+		nil, nil,
+	)}
+}
+
+func (c *logDroppedCollector) set(f func() int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.f = f
+}
+
+func (c *logDroppedCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
+
+func (c *logDroppedCollector) Collect(ch chan<- prometheus.Metric) {
+	c.mu.Lock()
+	f := c.f
+	c.mu.Unlock()
+	if f == nil {
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(c.desc, prometheus.CounterValue, float64(f()))
 }

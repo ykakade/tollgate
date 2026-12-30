@@ -36,6 +36,7 @@ All Tollgate documents use these words with these meanings only. If a document n
 | idle timeout | The longest time between two parts of a response body. It is also the longest time to write one part to the client. |
 | limit store | The store of the rate limit and budget counters: memory for one copy, Redis for two or more copies. |
 | local limit | The rate limit that each copy keeps in memory and uses when Redis is not available. |
+| log buffer | The memory buffer that holds log lines before Tollgate writes them to standard error. It holds 4 MiB. |
 | micro-USD | One millionth of a US dollar. Tollgate stores all amounts in micro-USD. |
 | overspend | The spend over the limit of a hard budget. Its largest value is in `docs/limits.md`. |
 | OTLP | OpenTelemetry Protocol. The protocol that Tollgate uses to send spans to a trace receiver. |

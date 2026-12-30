@@ -107,6 +107,24 @@ tollgate_active_streams 1
 	}
 }
 
+func TestLogDroppedCollector(t *testing.T) {
+	m := NewMetrics()
+	if n, err := testutil.GatherAndCount(m.Gatherer(), "tollgate_log_lines_dropped_total"); err != nil || n != 0 {
+		t.Fatalf("got %d series (err %v), want 0", n, err)
+	}
+	var dropped atomic.Int64
+	m.WatchLogDropped(dropped.Load)
+	dropped.Store(7)
+	want := `
+# HELP tollgate_log_lines_dropped_total Log lines that Tollgate did not write, because the log buffer was full or a write failed.
+# TYPE tollgate_log_lines_dropped_total counter
+tollgate_log_lines_dropped_total 7
+`
+	if err := testutil.GatherAndCompare(m.Gatherer(), strings.NewReader(want), "tollgate_log_lines_dropped_total"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestHandler(t *testing.T) {
 	m := NewMetrics()
 	rec := httptest.NewRecorder()

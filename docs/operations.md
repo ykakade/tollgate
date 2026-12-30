@@ -89,6 +89,12 @@ If no request is open, Tollgate stops at once and closes the listener. To give t
 
 Tollgate writes one JSON line to standard error for each request. The message of the line is `request done`.
 
+Tollgate writes log lines to standard error through a log buffer of 4 MiB. A slow or stopped reader of standard error then does not block requests.
+
+If the buffer is full, Tollgate drops new access log lines. `WARN` and `ERROR` lines use one eighth of the buffer. Tollgate counts dropped lines and lines lost by a failed write in `tollgate_log_lines_dropped_total`. If a write to standard error fails, Tollgate discards the unwritten bytes and continues. When the reader works again, Tollgate writes one `log lines dropped` warning with a `dropped` field.
+
+At shutdown, Tollgate waits up to 2 s to write the buffer. A crash or `SIGKILL` can lose lines in the buffer. The version without the buffer could already lose a line in some crashes. See [ADR 0042](adr/0042-log-buffer.md).
+
 Tollgate never logs request bodies, response bodies, client keys or provider keys ([ADR 0010](adr/0010-logging.md)).
 
 | Field | Description |
@@ -126,6 +132,7 @@ Tollgate also writes these warnings:
 | `upstream attempt failed, trying again` | An upstream failure caused a retry or fallback. The line names the current and next targets. |
 | `circuit breaker changed` | A breaker changed state. The line names the provider, model, region, and old and new states. |
 | `usage events dropped` | At shutdown: the number of usage events that Tollgate did not write, because the queue was full or the file failed. |
+| `log lines dropped` | The log buffer was full, so Tollgate dropped lines. The `dropped` field has the number of lines since the last warning. |
 | `spans not sent to the OTLP receiver. Tollgate drops spans until the receiver is available.` | An export of spans failed. Tollgate writes this line one time until an export works again. Then it writes `spans sent to the OTLP receiver again` at the `info` level. |
 | `spans not sent at shutdown` | At shutdown: Tollgate could not send the last spans in 5 seconds. |
 
