@@ -2,6 +2,7 @@ package usage
 
 import (
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,32 @@ func TestSummarize(t *testing.T) {
 	empty, _ := Summarize(nil, ByNone)
 	if len(empty) != 0 {
 		t.Errorf("no events gave %+v", empty)
+	}
+}
+
+func TestAccumulator(t *testing.T) {
+	ev := reportEvents()
+	for _, groupBy := range GroupByValues {
+		acc, err := NewAccumulator(groupBy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e Event
+		for i := range ev {
+			e = ev[i]
+			acc.Add(&e)
+		}
+		got := acc.Finish()
+		want, err := Summarize(sliceSeq(ev), groupBy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", groupBy, got, want)
+		}
+	}
+	if _, err := NewAccumulator("week"); err == nil {
+		t.Error("NewAccumulator accepted an unknown group")
 	}
 }
 

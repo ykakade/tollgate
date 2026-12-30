@@ -47,6 +47,20 @@ func TestReport(t *testing.T) {
 	if code, stdout, _ := runCmd("report", "-file", filepath.Join(t.TempDir(), "none.jsonl")); code != exitOK || !strings.Contains(stdout, "has no requests") {
 		t.Errorf("missing file: %d %s", code, stdout)
 	}
+	empty := filepath.Join(t.TempDir(), "empty.jsonl")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ = runCmd("report", "-file", empty, "-format", "json")
+	if code != exitOK || strings.TrimSpace(stdout) != `{"group_by":"session","groups":[],"total":null}` {
+		t.Errorf("empty file: %d %s", code, stdout)
+	}
+	if code, _, stderr := runCmd("report", "-file", filepath.Join(t.TempDir(), "none.jsonl"), "-group-by", "week"); code != exitUsage || !strings.Contains(stderr, "group \"week\" is not known") {
+		t.Errorf("missing file with unknown group: %d %s", code, stderr)
+	}
+	if code, _, stderr := runCmd("report", "-file", t.TempDir(), "-group-by", "week"); code != exitError || !strings.Contains(stderr, "cannot read the usage file") {
+		t.Errorf("unreadable file with unknown group: %d %s", code, stderr)
+	}
 }
 
 func TestParseSince(t *testing.T) {
