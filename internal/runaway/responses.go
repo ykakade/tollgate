@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"slices"
 )
 
 // The kinds of Responses API input items for ScanResponses.
@@ -58,17 +57,17 @@ func ScanResponses(items Messages, window int) (Finding, bool) {
 	if window <= 0 {
 		return Finding{}, false
 	}
-	results := make(map[string]result)
-	var turns [][]use
-	latest := -1
+	results := make(map[string]*result)
+	var m *matcher
+	turns, latest := 0, -1
 	// The model turn that the loop is in, from its last item.
 	var (
 		inTurn, hasCall, hasText bool
-		uses                     []use
+		rawUses                  []rawUse
 		last                     int
 	)
 	// end finishes the current model turn. It returns false if the latest
-	// model turn has no tool call.
+	// model turn has no tool call or no failed tool use.
 	end := func() bool {
 		if !inTurn {
 			return true
@@ -77,15 +76,22 @@ func ScanResponses(items Messages, window int) (Finding, bool) {
 		if hasCall {
 			if latest < 0 {
 				latest = last
+				var ok bool
+				m, ok = startMatcher(rawUses)
+				if !ok {
+					return false
+				}
+			} else {
+				m.addTurn(rawUses)
 			}
-			turns = append(turns, uses)
+			turns++
 		} else if hasText && latest < 0 {
 			return false
 		}
-		hasCall, hasText, uses = false, false, nil
+		hasCall, hasText, rawUses = false, false, nil
 		return true
 	}
-	for i := items.MessageCount() - 1; i >= 0 && len(turns) < window; i-- {
+	for i := items.MessageCount() - 1; i >= 0 && turns < window; i-- {
 		raw := items.Message(i)
 		kind, it := parseItem(raw)
 		switch kind {
@@ -94,7 +100,7 @@ func ScanResponses(items Messages, window int) (Finding, bool) {
 				return Finding{}, false
 			}
 			if it.CallID != "" {
-				results[it.CallID] = openaiResult(resultText(it.Output))
+				results[it.CallID] = &result{content: it.Output, guess: true}
 			}
 		case itemOther:
 			if !end() {
@@ -109,35 +115,22 @@ func ScanResponses(items Messages, window int) (Finding, bool) {
 				hasText = true
 			case itemCall:
 				hasCall = true
-				if r, ok := results[it.CallID]; ok && it.CallID != "" && r.failed {
-					uses = append(uses, use{tool: callName(it), key: fingerprint(callName(it), callInput(it), r.text)})
+				if it.CallID == "" {
+					break
+				}
+				if r, ok := results[it.CallID]; ok {
+					rawUses = append(rawUses, rawUse{tool: callName(it), input: callInput(it), result: r})
 				}
 			}
 		}
 	}
-	if len(turns) < window && !end() {
+	if turns < window && !end() {
 		return Finding{}, false
 	}
-	if len(turns) == 0 {
+	if m == nil {
 		return Finding{}, false
 	}
-	var best Finding
-	for _, u := range turns[0] {
-		n := 0
-		for _, t := range turns {
-			if slices.ContainsFunc(t, func(v use) bool { return v.key == u.key }) {
-				n++
-			}
-		}
-		if n > best.Repeats {
-			best = Finding{Tool: toolName(u.tool), Key: u.key, Repeats: n}
-		}
-	}
-	if best.Repeats == 0 {
-		return Finding{}, false
-	}
-	best.Turns, best.Position = len(turns), latest
-	return best, true
+	return m.finding(turns, latest)
 }
 
 // parseItem returns the kind of a Responses API input item. It decodes the
