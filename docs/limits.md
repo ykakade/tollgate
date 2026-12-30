@@ -355,7 +355,7 @@ With `store.kind: redis`, Redis can fail. Tollgate then works as follows ([ADR 0
 | Has a hard budget, or the key has a hard budget | Status 503 with `retry-after: 5`. Tollgate does not send the request. |
 | Has no hard budget | Tollgate sends the request. Each copy uses local rate limits with the same values. Soft budgets record no spend, and no spend alert fires. |
 
-After a Redis error, each copy uses only its local limits for 5 seconds. Then it tries Redis again. This prevents a wait for the Redis timeout on each request.
+After a Redis error, each copy uses only its local limits for 5 seconds. Then one request tests Redis. If the test succeeds, all requests use Redis again. If the test fails, the copy starts a new 5-second backoff. This prevents a wait for the Redis timeout on each request.
 
 `/readyz` stays ready when Redis fails, and its body shows `"store":"unavailable"` ([ADR 0020](adr/0020-readyz-store.md)).
 

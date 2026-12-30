@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- After a Redis outage, one request at a time tests Redis when the 5 s backoff ends. Other requests use the local limits until the test succeeds, and a failed test starts a new backoff from the time of the failure. A canceled request does not start a new backoff, and `Claim` uses local claims while Redis is down or a test runs.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
