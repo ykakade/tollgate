@@ -12,19 +12,25 @@ import (
 // Index keeps the most recent usage events in memory, for the admin API
 // and the dashboard (ADR 0032). It is an Emitter: put it next to the usage
 // queue. Use NewIndex to make one. It is safe for concurrent use.
+//
+// The lock guards all fields. Every block except the tail block is
+// sealed: its slots and its time range do not change again. The tail
+// block has fresh slots at the end, and only Emit writes there while it
+// holds the lock.
 type Index struct {
 	mu     sync.RWMutex
-	blocks []*indexBlock
-	head   int // the offset of the oldest event in the first block
+	blocks []*indexBlock // oldest first; a block is dropped when head passes it
+	head   int           // offset of the oldest event in the first block
 	size   int
 	limit  int
 }
 
 const indexBlockSize = 256
 
-// indexBlock holds up to 256 events. A slot is written one time and never
-// changes. The time range includes only written slots, and it can include
-// events that the head offset has evicted.
+// indexBlock holds 256 slots. A slot gets one Event and never changes
+// after Emit releases the lock, so a reader can use the slot without the
+// lock. minTS and maxTS cover the written slots of the block, also the
+// slots that head has evicted; a wider range is safe for block skipping.
 type indexBlock struct {
 	events [indexBlockSize]Event
 	minTS  time.Time
@@ -41,13 +47,16 @@ func NewIndex(capacity int) *Index {
 func (ix *Index) Emit(e Event) bool {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
+	// The next slot is after the tail. It is a fresh slot in the tail
+	// block, or the first slot of a new block.
 	pos := ix.head + ix.size
+	bi := pos / indexBlockSize
 	var b *indexBlock
-	if pos/indexBlockSize == len(ix.blocks) {
+	if bi == len(ix.blocks) {
 		b = &indexBlock{minTS: e.TS, maxTS: e.TS}
 		ix.blocks = append(ix.blocks, b)
 	} else {
-		b = ix.blocks[pos/indexBlockSize]
+		b = ix.blocks[bi]
 		if b.maxTS.Before(e.TS) {
 			b.maxTS = e.TS
 		} else if e.TS.Before(b.minTS) {
@@ -57,13 +66,13 @@ func (ix *Index) Emit(e Event) bool {
 	b.events[pos%indexBlockSize] = e
 	if ix.size < ix.limit {
 		ix.size++
-	} else {
-		ix.head++
-		if ix.head == indexBlockSize {
-			ix.head = 0
-			ix.blocks[0] = nil
-			ix.blocks = ix.blocks[1:]
-		}
+		return true
+	}
+	ix.head++
+	if ix.head == indexBlockSize {
+		ix.head = 0
+		ix.blocks[0] = nil
+		ix.blocks = ix.blocks[1:]
 	}
 	return true
 }
@@ -76,27 +85,22 @@ func (ix *Index) Len() int {
 }
 
 // Select yields the events that match f, in the order that the index got
-// them. The events are immutable, and the iterator scans without the lock.
+// them. The iterator scans without the lock. Under the lock it copies only
+// the block pointers, head and size. The writer cannot change the slots in
+// that range: it writes only after the tail, and it drops blocks only from
+// the head. The copied pointers keep old blocks alive until the scan ends.
 func (ix *Index) Select(f Filter) iter.Seq[*Event] {
-	type snapshotBlock struct {
-		block *indexBlock
-		minTS time.Time
-		maxTS time.Time
-	}
 	return func(yield func(*Event) bool) {
 		ix.mu.RLock()
 		if ix.size == 0 {
 			ix.mu.RUnlock()
 			return
 		}
-		blocks := make([]snapshotBlock, len(ix.blocks))
-		for i, b := range ix.blocks {
-			blocks[i] = snapshotBlock{block: b, minTS: b.minTS, maxTS: b.maxTS}
-		}
+		blocks := slices.Clone(ix.blocks)
 		head, size := ix.head, ix.size
 		ix.mu.RUnlock()
 		remaining := size
-		for i, sb := range blocks {
+		for i, b := range blocks {
 			if remaining == 0 {
 				return
 			}
@@ -106,11 +110,15 @@ func (ix *Index) Select(f Filter) iter.Seq[*Event] {
 			}
 			n := min(indexBlockSize-start, remaining)
 			remaining -= n
-			if (!f.From.IsZero() && sb.maxTS.Before(f.From)) || (!f.To.IsZero() && !sb.minTS.Before(f.To)) {
-				continue
+			// Only sealed blocks have a fixed time range. The last block
+			// is the tail block and can still get events.
+			if i < len(blocks)-1 {
+				if (!f.From.IsZero() && b.maxTS.Before(f.From)) || (!f.To.IsZero() && !b.minTS.Before(f.To)) {
+					continue
+				}
 			}
 			for j := start; j < start+n; j++ {
-				e := &sb.block.events[j]
+				e := &b.events[j]
 				if f.Match(e) && !yield(e) {
 					return
 				}
