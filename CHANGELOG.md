@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- A network change that dropped an HTTP/2 provider connection without a TCP reset made each request wait for the full `first_token` timeout. Tollgate now sends an HTTP/2 ping after 10 s with no frame from the provider and closes the connection when no answer arrives in 15 s. Later requests use a new connection.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

@@ -145,6 +145,16 @@ func NewTransport() *http.Transport {
 		ExpectContinueTimeout:  1 * time.Second,
 		DisableCompression:     true,
 		MaxResponseHeaderBytes: 1 << 20,
+		HTTP2: &http.HTTP2Config{
+			// Find a dead HTTP/2 connection with a ping after 10 s without
+			// an incoming frame. The 15 s answer window permits a 3 MB
+			// upload at 1 Mbit/s: the upload data goes before the ping, so
+			// the ping answer can arrive about 14 s after the health check
+			// starts. The sum of 25 s stays below the default first_token
+			// timeout of 30 s.
+			SendPingTimeout: 10 * time.Second,
+			PingTimeout:     15 * time.Second,
+		},
 	}
 }
 
