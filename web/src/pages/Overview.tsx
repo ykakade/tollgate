@@ -19,11 +19,11 @@ const requestSeries: Series[] = [
 export function Overview({ range, tenant, onUnauthorized }: { range: Range; tenant: string; onUnauthorized: () => void }) {
   const params = { from: range.from.toISOString(), to: range.to.toISOString(), tenant };
   const { data, error, loading } = usePoll<Data>(
-    async () => {
+    async (signal) => {
       const [total, series, routes] = await Promise.all([
-        get<UsageResponse>('/admin/v1/usage', params),
-        get<UsageResponse>('/admin/v1/usage', { ...params, group_by: range.bucket }),
-        get<UsageResponse>('/admin/v1/usage', { ...params, group_by: 'route' }),
+        get<UsageResponse>('/admin/v1/usage', params, signal),
+        get<UsageResponse>('/admin/v1/usage', { ...params, group_by: range.bucket }, signal),
+        get<UsageResponse>('/admin/v1/usage', { ...params, group_by: 'route' }, signal),
       ]);
       return { total, series, routes };
     },

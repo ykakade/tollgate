@@ -177,6 +177,36 @@ func TestAPIBreakersKeysInfo(t *testing.T) {
 	}
 }
 
+func TestAPITenants(t *testing.T) {
+	api := newAPI(t)
+	// The endpoint must work without the usage index.
+	api.Index = nil
+	h := api.Handler()
+	code, body := get(t, h, "/admin/v1/tenants", "")
+	if code != http.StatusOK {
+		t.Fatalf("tenants: %d %s", code, body)
+	}
+	if body != `{"tenants":["team","solo"]}` {
+		t.Errorf("tenants: %s", body)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/admin/v1/tenants", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "team") {
+		t.Errorf("POST tenants: %d %s", rec.Code, rec.Body.String())
+	}
+	th := Handler(Options{Metrics: metrics, Token: "s3cret", API: h})
+	if code, _ := get(t, th, "/admin/v1/tenants", ""); code != http.StatusUnauthorized {
+		t.Errorf("tenants without the token: %d", code)
+	}
+	if code, _ := get(t, th, "/admin/v1/tenants", "wrong"); code != http.StatusUnauthorized {
+		t.Errorf("tenants with a wrong token: %d", code)
+	}
+	if code, body := get(t, th, "/admin/v1/tenants", "s3cret"); code != http.StatusOK || body != `{"tenants":["team","solo"]}` {
+		t.Errorf("tenants with the token: %d %s", code, body)
+	}
+}
+
 func TestDashboardNeedsNoToken(t *testing.T) {
 	files := http.FileServerFS(fstest.MapFS{"index.html": {Data: []byte("<html>dashboard</html>")}})
 	h := Handler(Options{Metrics: metrics, Token: "s3cret", API: newAPI(t).Handler(), Dashboard: files})

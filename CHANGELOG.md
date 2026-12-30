@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `GET /admin/v1/tenants` returns the tenant IDs for the dashboard tenant selector without the key usage.
+
+### Fixed
+
+- The dashboard no longer reads all keys on each page and no longer polls a hidden tab. It runs one read at a time, aborts the old read when the time range, tenant or token changes, and shows an error if a read takes more than 120 s. The Keys page still reads `/admin/v1/keys`.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

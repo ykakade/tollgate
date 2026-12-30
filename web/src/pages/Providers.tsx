@@ -11,10 +11,10 @@ interface Data {
 
 export function Providers({ range, tenant, onUnauthorized }: { range: Range; tenant: string; onUnauthorized: () => void }) {
   const { data, error, loading } = usePoll<Data>(
-    async () => {
+    async (signal) => {
       const [b, usage] = await Promise.all([
-        get<{ breakers: Breaker[] | null }>('/admin/v1/breakers'),
-        get<UsageResponse>('/admin/v1/usage', { from: range.from.toISOString(), to: range.to.toISOString(), tenant, group_by: 'provider' }),
+        get<{ breakers: Breaker[] | null }>('/admin/v1/breakers', {}, signal),
+        get<UsageResponse>('/admin/v1/usage', { from: range.from.toISOString(), to: range.to.toISOString(), tenant, group_by: 'provider' }, signal),
       ]);
       return { breakers: b.breakers ?? [], usage };
     },

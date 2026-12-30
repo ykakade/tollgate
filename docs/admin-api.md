@@ -40,6 +40,7 @@ API responses use `Cache-Control: no-store`. No endpoint returns key hashes, pro
 | `/admin/v1/sessions` | `from`, `to`, `total` and the most recent `sessions`, with budget projections. |
 | `/admin/v1/sessions/{id}` | One `session` with projection and up to 500 recent `events`. |
 | `/admin/v1/breakers` | Current breaker state for each provider, model and region. |
+| `/admin/v1/tenants` | Tenant IDs in configuration order. The dashboard tenant selector uses this endpoint. It does not read the usage index. |
 | `/admin/v1/keys` | Configured tenants, key IDs, model permissions, budgets, rate limits and current-month key usage. A key with its own budgets has a `budgets` list, with the month spend of the key from the index. |
 
 Usage and session-list queries accept `tenant`, `session`, `key`, `from` and `to`.
@@ -76,7 +77,7 @@ Projections and month totals can be incomplete after eviction or if the file con
 The CLI report reads the file directly and is suitable for larger historical reports.
 Breaker states are current process state; TTFT percentiles are from retained usage events.
 
-The dashboard polls every 10 s. Session timelines display up to 500 events.
+The dashboard polls every 10 s when its tab is visible. It runs one read at a time and aborts a read after 120 s. A new time range, tenant or token aborts the old read. Session timelines display up to 500 events.
 The overview has spend, request and error totals, time charts, cache tokens and fallbacks.
 The Providers page has breaker states and TTFT percentiles. Keys shows configured key IDs and month usage.
 Charts also offer tables. The app follows the system theme unless a user selects Light or Dark.

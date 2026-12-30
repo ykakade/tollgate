@@ -10,7 +10,7 @@ function sessionHref(tenant: string, id: string): string {
 
 export function Sessions({ range, tenant, onUnauthorized }: { range: Range; tenant: string; onUnauthorized: () => void }) {
   const { data, error, loading } = usePoll(
-    () => get<SessionsResponse>('/admin/v1/sessions', { from: range.from.toISOString(), to: range.to.toISOString(), tenant, limit: '200' }),
+    (signal) => get<SessionsResponse>('/admin/v1/sessions', { from: range.from.toISOString(), to: range.to.toISOString(), tenant, limit: '200' }, signal),
     `${range.name}:${range.from.getTime()}:${tenant}`,
     onUnauthorized,
   );
@@ -85,7 +85,7 @@ export function Sessions({ range, tenant, onUnauthorized }: { range: Range; tena
 
 export function SessionDetail({ tenant, id, onUnauthorized }: { tenant: string; id: string; onUnauthorized: () => void }) {
   const { data, error, loading } = usePoll(
-    () => get<SessionResponse>(`/admin/v1/sessions/${encodeURIComponent(id)}`, { tenant }),
+    (signal) => get<SessionResponse>(`/admin/v1/sessions/${encodeURIComponent(id)}`, { tenant }, signal),
     `${tenant}/${id}`,
     onUnauthorized,
   );

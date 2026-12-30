@@ -57,6 +57,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/v1/sessions", a.sessions)
 	mux.HandleFunc("GET /admin/v1/sessions/{id}", a.session)
 	mux.HandleFunc("GET /admin/v1/breakers", a.breakers)
+	mux.HandleFunc("GET /admin/v1/tenants", a.tenants)
 	mux.HandleFunc("GET /admin/v1/keys", a.keys)
 	mux.HandleFunc("/admin/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, fmt.Sprintf("The admin API has no endpoint for %s %s. See docs/admin-api.md.", r.Method, r.URL.Path))
@@ -321,6 +322,18 @@ func budgetViews(budgets []config.Budget, monthSpend *int64) []budgetView {
 		out = append(out, bv)
 	}
 	return out
+}
+
+// tenants lists the tenant IDs in configuration order. It does not read
+// the usage index.
+func (a *API) tenants(w http.ResponseWriter, _ *http.Request) {
+	out := make([]string, 0, len(a.Config.Tenants))
+	for _, t := range a.Config.Tenants {
+		out = append(out, t.ID)
+	}
+	writeJSON(w, struct {
+		Tenants []string `json:"tenants"`
+	}{out})
 }
 
 // keys lists the tenants and their keys, with the usage of each key in

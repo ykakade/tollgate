@@ -133,14 +133,14 @@ export function setToken(token: string): void {
 
 export class UnauthorizedError extends Error {}
 
-export async function get<T>(path: string, params: Record<string, string | undefined> = {}): Promise<T> {
+export async function get<T>(path: string, params: Record<string, string | undefined> = {}, signal?: AbortSignal): Promise<T> {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
   const url = q.size > 0 ? `${path}?${q}` : path;
   const headers: Record<string, string> = { Accept: 'application/json' };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const resp = await fetch(url, { headers });
+  const resp = await fetch(url, { headers, signal });
   if (resp.status === 401) throw new UnauthorizedError('The admin token is missing or not correct.');
   if (!resp.ok) {
     let msg = `The admin API returned status ${resp.status}.`;
